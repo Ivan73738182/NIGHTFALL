@@ -14,6 +14,7 @@ export const PLAYER = {
   gravity: 18,
   jumpSpeed: 5.8,
   maxFallSpeed: 20,
+  stepHeight: 0.35,
 };
 
 export const LOOK = { sensitivity: 0.0045, smoothing: 28, maxPitch: 1.45 };

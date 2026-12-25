@@ -1,0 +1,41 @@
+// Форма земли и тропинки. Чистые функции: общие для физики и рендера.
+export const HALF_SIZE = 30;
+export const SPAWN_XZ = { x: 0, z: 22 };
+/** Участок вокруг здания выровнен. */
+export const SITE = { minX: -8, maxX: 8, minZ: -20, maxZ: -5 };
+
+const PATH = [[0, 26], [0, 22], [-3, 15], [2.5, 8], [1, 1], [0, -4], [0, -8]];
+
+export function distanceToPath(x, z) {
+  let best = Infinity;
+  for (let i = 1; i < PATH.length; i++) {
+    const [ax, az] = PATH[i - 1];
+    const [bx, bz] = PATH[i];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+}
+
+const smooth = (t) => {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+};
+
+export function siteDistance(x, z) {
+  return Math.hypot(
+    Math.max(SITE.minX - x, 0, x - SITE.maxX),
+    Math.max(SITE.minZ - z, 0, z - SITE.maxZ),
+  );
+}
+
+export function groundHeight(x, z) {
+  const hills =
+    Math.sin(x * 0.21) * Math.cos(z * 0.17) * 0.55 +
+    Math.sin(x * 0.53 + z * 0.41) * 0.16 +
+    Math.cos(z * 0.77 - x * 0.29) * 0.07;
+  const path = 0.35 + 0.65 * smooth((distanceToPath(x, z) - 0.8) / 3);
+  return hills * path * smooth(siteDistance(x, z) / 5);
+}

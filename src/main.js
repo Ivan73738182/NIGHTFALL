@@ -4,7 +4,8 @@ import { TICK } from './config.js';
 import { createTouchControls } from './input/touch.js';
 import { createCameraRig } from './player/camera.js';
 import { createPlayer, stepPlayer } from './player/physics.js';
-import { LEVEL, SPAWN } from './world/level.js';
+import { createAmbience } from './audio/ambience.js';
+import { createWorld } from './world/collision.js';
 import { createScene } from './world/scene.js';
 
 const renderer = new THREE.WebGLRenderer({
@@ -14,11 +15,13 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 
-const scene = createScene();
-const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 60);
-const updateCamera = createCameraRig(camera, LEVEL);
+const world = createWorld();
+const { scene, update: updateScene } = createScene(world, renderer);
+const ambience = createAmbience();
+const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
+const updateCamera = createCameraRig(camera, world.boxes);
 const controls = createTouchControls(document.querySelector('#hud'));
-const player = createPlayer(SPAWN);
+const player = createPlayer(world.spawn);
 const previous = { ...player.pos };
 const smooth = { ...player.pos };
 
@@ -40,7 +43,7 @@ renderer.setAnimationLoop((now) => {
   accumulator += dt;
   while (accumulator >= TICK) {
     Object.assign(previous, player.pos);
-    stepPlayer(player, controls.readCommand(), TICK, LEVEL);
+    stepPlayer(player, controls.readCommand(), TICK, world.boxes, world.groundAt);
     accumulator -= TICK;
   }
   const a = accumulator / TICK;
@@ -48,5 +51,7 @@ renderer.setAnimationLoop((now) => {
     smooth[axis] = previous[axis] + (player.pos[axis] - previous[axis]) * a;
   }
   updateCamera(player, smooth, controls.look, dt);
+  updateScene(now / 1000, camera);
+  ambience.update(dt, camera.position);
   renderer.render(scene, camera);
 });
