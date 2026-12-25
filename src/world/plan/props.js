@@ -36,7 +36,7 @@ function bed(x, y, z) {
   return {
     coll: box(x, y, z, 1.1, 0.6, 2.1),
     parts: [
-      solid('metal', x, y + 0.2, z, 1.1, 0.12, 2.1),
+      solid('metal', x, y + 0.2, z, 1.1, 0.12, 1.98),
       solid('cloth', x, y + 0.32, z + 0.1, 1, 0.18, 1.8),
       solid('metal', x, y, z - 1.02, 1.1, 0.95, 0.06),
       solid('metal', x, y, z + 1.02, 1.1, 0.6, 0.06),

@@ -27,13 +27,7 @@ export function createLighting(scene, renderer) {
     scene.add(light, glow);
     return light;
   };
-  const hall = lamp(0, 2.6, -11.5, 0xffb060, 9);
+  lamp(0, 2.6, -11.5, 0xffb060, 9);
   lamp(-3.5, 2.5, -15, 0xff8a45, 7);
   lamp(2.8, 5.2, -11, 0xffc98a, 7);
-
-  return (t) => {
-    // Неровное мерцание лампы в коридоре.
-    const flicker = Math.sin(t * 13) * Math.sin(t * 7.3) * Math.sin(t * 2.1);
-    hall.intensity = flicker > 0.45 ? 3 : 9 + flicker;
-  };
 }

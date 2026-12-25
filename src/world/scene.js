@@ -12,14 +12,13 @@ export function createScene(world, renderer) {
   const materials = createMaterials();
   const forest = createForest();
   scene.add(createGround(), forest.object, createBuilding(materials), createProps(materials));
-  const updateLights = createLighting(scene, renderer);
+  createLighting(scene, renderer);
   const updateFog = createFog(scene);
 
   return {
     scene,
     update(t, camera) {
       forest.update(t);
-      updateLights(t);
       updateFog(t, camera);
     },
   };
