@@ -93,3 +93,19 @@ html, body {
   right: calc(env(safe-area-inset-right) + 132px);
   bottom: 32px;
 }
+
+/* экран поимки */
+#caught {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 600 clamp(22px, 5vw, 40px) serif;
+  letter-spacing: 0.3em;
+  color: #e8d9d9;
+  background: radial-gradient(ellipse at center, rgba(70, 0, 4, 0.75), #050000 85%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s;
+}
+#caught.show { opacity: 1; pointer-events: auto; }
