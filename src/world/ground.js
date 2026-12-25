@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HOUSE } from './plan/building.js';
 import { createRandom } from './plan/random.js';
 import { distanceToPath, groundHeight, HALF_SIZE } from './plan/terrain.js';
 import { noiseTexture } from './textures.js';
@@ -16,13 +17,21 @@ export function createGround() {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    // Внутри дома земля чуть ниже дощатого пола.
-    const inside = Math.abs(x) < 5.9 && z > -17.9 && z < -8.1;
-    pos.setY(i, inside ? -0.05 : groundHeight(x, z));
+    pos.setY(i, groundHeight(x, z));
     const t = THREE.MathUtils.smoothstep(distanceToPath(x, z), 0.5, 1.6);
     color.copy(path).lerp(soil, t).multiplyScalar(rnd(0.8, 1.15));
     color.toArray(colors, i * 3);
   }
+  // Вырезаем землю под домом, иначе она перекроет подвал.
+  const index = geometry.index.array;
+  const kept = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const tri = [index[i], index[i + 1], index[i + 2]];
+    const x = (pos.getX(tri[0]) + pos.getX(tri[1]) + pos.getX(tri[2])) / 3;
+    const z = (pos.getZ(tri[0]) + pos.getZ(tri[1]) + pos.getZ(tri[2])) / 3;
+    if (!(x > HOUSE.minX && x < HOUSE.maxX && z > HOUSE.minZ && z < HOUSE.maxZ)) kept.push(...tri);
+  }
+  geometry.setIndex(kept);
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   const map = noiseTexture({ base: 200, spread: 55, seed: 11 });

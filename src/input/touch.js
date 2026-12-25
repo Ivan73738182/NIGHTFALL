@@ -88,6 +88,8 @@ export function createTouchControls(root) {
   }
 
   bindLook($('#look-zone'));
+  let onUse = null;
+  $('#btn-use').addEventListener('pointerdown', () => onUse?.());
   for (const name of ['run', 'crouch', 'jump']) {
     const button = $(`#btn-${name}`);
     bindLook(
@@ -116,6 +118,9 @@ export function createTouchControls(root) {
 
   return {
     look,
+    onUse(handler) {
+      onUse = handler;
+    },
     /** Команда на один тик; прыжок срабатывает один раз на нажатие. */
     readCommand() {
       const jump = jumpQueued;

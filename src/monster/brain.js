@@ -5,7 +5,7 @@ import { MONSTER } from './config.js';
 import { createNav, inSafeZone } from './nav.js';
 import { lineOfSight, sense } from './senses.js';
 
-export const MONSTER_SPAWN = { x: 14, z: -22 };
+export const MONSTER_SPAWN = { x: 22, z: -24 };
 
 export function createMonster(world, seed = 5) {
   const nav = createNav(world.boxes, world.groundAt);

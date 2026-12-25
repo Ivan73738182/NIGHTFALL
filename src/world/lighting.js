@@ -18,16 +18,18 @@ export function createLighting(scene, renderer) {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 
-  const bulb = new THREE.SphereGeometry(0.07, 8, 6);
   const lamp = (x, y, z, color, power) => {
     const light = new THREE.PointLight(color, power, 9, 1.8);
     light.position.set(x, y, z);
-    const glow = new THREE.Mesh(bulb, new THREE.MeshBasicMaterial({ color, fog: false }));
-    glow.position.copy(light.position);
-    scene.add(light, glow);
+    scene.add(light);
     return light;
   };
-  lamp(0, 2.6, -11.5, 0xffb060, 9);
-  lamp(-3.5, 2.5, -15, 0xff8a45, 7);
-  lamp(2.8, 5.2, -11, 0xffc98a, 7);
+  // Шесть ламп на весь дом: постоянное число, чтобы не перекомпилировать шейдеры.
+  lamp(-4.7, 2.7, -12, 0xffc27a, 9);
+  lamp(4.7, 2.7, -11, 0xffd9a8, 8);
+  lamp(-1.2, 2.5, -16, 0xffb060, 7);
+  lamp(0, 5.7, -12, 0xffc98a, 8);
+  lamp(-5, 5.7, -11.5, 0xffb878, 6);
+  lamp(-3.5, -0.6, -12, 0xdfe8ff, 8);
+  lamp(3.5, -0.6, -14, 0xffd090, 7);
 }

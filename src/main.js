@@ -24,6 +24,7 @@ const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
 const updateCamera = createCameraRig(camera, world.boxes);
 const controls = createTouchControls(document.querySelector('#hud'));
 const player = createPlayer(world.spawn);
+controls.look.yaw = Math.PI / 2; // в начале смотрим на камин
 const previous = { ...player.pos };
 const smooth = { ...player.pos };
 
@@ -35,11 +36,32 @@ const caughtScreen = document.querySelector('#caught');
 let caughtTime = 0;
 
 function restart() {
+  for (const door of world.doors.list) world.doors.set(door.def.id, false);
   Object.assign(player, createPlayer(world.spawn));
   Object.assign(previous, player.pos);
+  controls.look.yaw = Math.PI / 2;
+  controls.look.pitch = 0;
   monster.reset();
   Object.assign(monsterPrevious, monster.pos);
   caughtScreen.classList.remove('show');
+}
+
+// Взаимодействие: кнопка появляется рядом с дверью.
+const useButton = document.querySelector('#btn-use');
+let focused = null;
+controls.onUse(() => {
+  if (!focused || caughtTime > 0) return;
+  const { id } = focused.def;
+  if (world.doors.toggle(id, [player])) ambience.door(world.doors.state()[id]);
+});
+
+function updatePrompt() {
+  focused = caughtTime > 0 ? null : world.doors.target(player.pos, controls.look.yaw);
+  useButton.hidden = !focused;
+  if (!focused) return;
+  const name = focused.def.kind === 'slide' ? 'ворота' : 'дверь';
+  const label = `${focused.open ? 'Закрыть' : 'Открыть'} ${name}`;
+  if (useButton.textContent !== label) useButton.textContent = label;
 }
 
 function resize() {
@@ -67,6 +89,7 @@ renderer.setAnimationLoop((now) => {
       caughtTime -= TICK;
       if (caughtTime <= 0) restart();
     } else {
+      world.doors.update(TICK, [player]);
       stepPlayer(player, command, TICK, world.boxes, world.groundAt);
       if (monster.update(player, TICK) === 'hit') {
         caughtTime = 2.2;
@@ -81,6 +104,7 @@ renderer.setAnimationLoop((now) => {
     monsterSmooth[axis] = monsterPrevious[axis] + (monster.pos[axis] - monsterPrevious[axis]) * a;
   }
   monsterModel.update(monster, monsterSmooth, dt);
+  updatePrompt();
   updateCamera(player, smooth, controls.look, dt);
   updateScene(now / 1000, camera);
   ambience.update(dt, camera.position);

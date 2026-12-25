@@ -26,7 +26,8 @@ export function mergedBoxes(parts, materials) {
   }
   return [...groups].map(([name, geometries]) => {
     const mesh = new THREE.Mesh(mergeGeometries(geometries), materials[name]);
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.castShadow = name !== 'glass' && name !== 'lamp';
+    mesh.receiveShadow = true;
     geometries.forEach((g) => g.dispose());
     return mesh;
   });

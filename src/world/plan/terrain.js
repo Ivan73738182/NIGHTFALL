@@ -2,9 +2,13 @@
 export const HALF_SIZE = 30;
 export const SPAWN_XZ = { x: 0, z: 22 };
 /** Участок вокруг здания выровнен. */
-export const SITE = { minX: -8, maxX: 8, minZ: -20, maxZ: -5 };
+export const SITE = { minX: -11, maxX: 16.5, minZ: -23, maxZ: -3 };
+/** Пятна застройки: здесь не растёт трава и не лежат ветки. */
+const FOOTPRINTS = [[-8.8, 8.1, -20.1, -5.5], [8.3, 14.4, -17.3, -8.7]];
+export const onBuilding = (x, z) =>
+  FOOTPRINTS.some(([a, b, c, d]) => x > a && x < b && z > c && z < d);
 
-const PATH = [[0, 26], [0, 22], [-3, 15], [2.5, 8], [1, 1], [0, -4], [0, -8]];
+const PATH = [[0, 26], [0, 22], [-3, 15], [2.5, 8], [1, 1], [0, -4], [0, -5.5]];
 
 export function distanceToPath(x, z) {
   let best = Infinity;

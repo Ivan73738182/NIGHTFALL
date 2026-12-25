@@ -1,5 +1,5 @@
 // Звуки синтезируются на лету через WebAudio: ни одного файла в APK.
-import { siteDistance } from '../world/plan/terrain.js';
+import { inSafeZone } from '../monster/nav.js';
 
 export function createAmbience() {
   let ctx = null;
@@ -78,9 +78,16 @@ export function createAmbience() {
   });
 
   return {
+    /** Щелчок ручки, скрип петель и хлопок при закрытии. */
+    door(opening) {
+      if (!ctx) return;
+      tone({ type: 'square', from: 900, to: 300, length: 0.05, volume: 0.05 });
+      tone({ type: 'sawtooth', from: opening ? 110 : 190, to: opening ? 210 : 90, at: 0.05, length: 0.5, volume: 0.12, filter: 800 });
+      if (!opening) tone({ from: 130, to: 45, at: 0.52, length: 0.14, volume: 0.35 });
+    },
     update(dt, pos) {
       if (!ctx || ctx.state !== 'running') return;
-      const indoors = siteDistance(pos.x, pos.z) === 0 && pos.z < -8 && pos.z > -18 && Math.abs(pos.x) < 6;
+      const indoors = inSafeZone(pos.x, pos.z);
       wind.gain.setTargetAtTime(indoors ? 0.12 : 0.32, ctx.currentTime, 0.4);
 
       if ((cricketIn -= dt) <= 0) {
@@ -94,7 +101,7 @@ export function createAmbience() {
       }
       if ((creakIn -= dt) <= 0) {
         creakIn = 5 + Math.random() * 9;
-        const distance = Math.hypot(pos.x, pos.z + 13);
+        const distance = Math.hypot(pos.x, pos.z + 14);
         if (distance < 16) {
           const base = 70 + Math.random() * 60;
           tone({ type: 'sawtooth', from: base, to: base * 1.5, length: 0.9, volume: indoors ? 0.14 : 0.05, filter: 700 });

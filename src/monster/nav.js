@@ -1,5 +1,5 @@
 // Сетка проходимости и поиск пути A*. Без Three.js.
-import { HOUSE } from '../world/plan/building.js';
+import { GARAGE, HOUSE } from '../world/plan/building.js';
 import { HALF_SIZE } from '../world/plan/terrain.js';
 import { MONSTER } from './config.js';
 
@@ -8,8 +8,8 @@ const SIZE = Math.round((HALF_SIZE * 2) / CELL);
 const HOUSE_MARGIN = 0.3;
 
 export function inSafeZone(x, z, margin = 0) {
-  return x > HOUSE.minX - margin && x < HOUSE.maxX + margin &&
-    z > HOUSE.minZ - margin && z < HOUSE.maxZ + margin;
+  return [HOUSE, GARAGE].some((r) =>
+    x > r.minX - margin && x < r.maxX + margin && z > r.minZ - margin && z < r.maxZ + margin);
 }
 
 export function createNav(boxes, groundAt) {
@@ -33,7 +33,7 @@ export function createNav(boxes, groundAt) {
     mark(b.min.x - r, b.max.x + r, b.min.z - r, b.max.z + r);
   }
   const m = HOUSE_MARGIN + r;
-  mark(HOUSE.minX - m, HOUSE.maxX + m, HOUSE.minZ - m, HOUSE.maxZ + m);
+  for (const r2 of [HOUSE, GARAGE]) mark(r2.minX - m, r2.maxX + m, r2.minZ - m, r2.maxZ + m);
   mark(-HALF_SIZE, -HALF_SIZE + r, -HALF_SIZE, HALF_SIZE);
   mark(HALF_SIZE - r, HALF_SIZE, -HALF_SIZE, HALF_SIZE);
   mark(-HALF_SIZE, HALF_SIZE, -HALF_SIZE, -HALF_SIZE + r);

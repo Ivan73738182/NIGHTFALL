@@ -1,9 +1,10 @@
+import { createDoors } from '../interact/doors.js';
 // Единый мир столкновений: лес, дом, мебель и граница участка.
 import { box } from '../player/collision.js';
-import { BUILDING } from './plan/building.js';
+import { BUILDING, HOUSE, BASEMENT } from './plan/building.js';
 import { FOREST_COLLIDERS } from './plan/forest.js';
 import { FURNITURE } from './plan/props.js';
-import { groundHeight, HALF_SIZE, SPAWN_XZ } from './plan/terrain.js';
+import { groundHeight, HALF_SIZE } from './plan/terrain.js';
 
 const SIZE = HALF_SIZE * 2 + 2;
 const BOUNDS = [
@@ -13,10 +14,21 @@ const BOUNDS = [
   box(0, -3, HALF_SIZE + 0.5, SIZE, 12, 1),
 ];
 
+/** Под домом земли нет: там подвал. */
+function floorAt(x, z) {
+  const inside = x > HOUSE.minX && x < HOUSE.maxX && z > HOUSE.minZ && z < HOUSE.maxZ;
+  return inside ? BASEMENT : groundHeight(x, z);
+}
+
 export function createWorld() {
+  const doors = createDoors();
   return {
-    boxes: [...BOUNDS, ...BUILDING, ...FURNITURE.map((f) => f.coll), ...FOREST_COLLIDERS],
-    groundAt: groundHeight,
-    spawn: { ...SPAWN_XZ, y: groundHeight(SPAWN_XZ.x, SPAWN_XZ.z) },
+    doors,
+    boxes: [
+      ...BOUNDS, ...BUILDING, ...doors.boxes,
+      ...FURNITURE.map((f) => f.coll).filter(Boolean), ...FOREST_COLLIDERS,
+    ],
+    groundAt: floorAt,
+    spawn: { x: -3, y: 0.012, z: -11.5 }, // гостиная
   };
 }
