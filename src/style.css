@@ -128,3 +128,32 @@ html, body {
 }
 .use[hidden] { display: none; }
 .use:active { background: rgba(150, 30, 34, 0.6); }
+
+/* состояние дома, сообщения и фонарик */
+#status, #toast {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  white-space: nowrap;
+  font: 500 13px system-ui, sans-serif;
+  color: #dbe3f2;
+  text-shadow: 0 1px 3px #000;
+}
+#status {
+  top: 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(8, 11, 18, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+#toast { top: 52px; opacity: 0; transition: opacity 0.4s; font-size: 15px; }
+#toast.show { opacity: 1; }
+#btn-light {
+  width: 58px; height: 58px;
+  top: 16px;
+  right: calc(env(safe-area-inset-right) + 24px);
+}
+#btn-light.on { border-color: #ffe2a0; color: #ffe2a0; }
+#btn-light:disabled { opacity: 0.35; }
+.use.info { border-color: rgba(214, 224, 240, 0.2); color: #aab4c6; font-weight: 500; }

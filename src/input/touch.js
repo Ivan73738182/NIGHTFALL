@@ -89,7 +89,9 @@ export function createTouchControls(root) {
 
   bindLook($('#look-zone'));
   let onUse = null;
+  let onLight = null;
   $('#btn-use').addEventListener('pointerdown', () => onUse?.());
+  $('#btn-light').addEventListener('pointerdown', () => onLight?.());
   for (const name of ['run', 'crouch', 'jump']) {
     const button = $(`#btn-${name}`);
     bindLook(
@@ -118,6 +120,9 @@ export function createTouchControls(root) {
 
   return {
     look,
+    onLight(handler) {
+      onLight = handler;
+    },
     onUse(handler) {
       onUse = handler;
     },

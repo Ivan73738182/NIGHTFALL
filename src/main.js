@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import './style.css';
 import { TICK } from './config.js';
+import { WEATHER } from './home/config.js';
 import { createTouchControls } from './input/touch.js';
 import { createCameraRig } from './player/camera.js';
 import { createPlayer, stepPlayer } from './player/physics.js';
+import { findInteraction } from './home/interactions.js';
+import { createHome, createInventory } from './home/state.js';
 import { createAmbience } from './audio/ambience.js';
 import { createMonster } from './monster/brain.js';
 import { createMonsterModel } from './monster/model.js';
@@ -18,7 +21,10 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 
 const world = createWorld();
-const { scene, update: updateScene } = createScene(world, renderer);
+const home = createHome();
+world.wards = home.wards;
+const inventory = createInventory();
+const { scene, update: updateScene, flash } = createScene(world, renderer);
 const ambience = createAmbience();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
 const updateCamera = createCameraRig(camera, world.boxes);
@@ -41,27 +47,84 @@ function restart() {
   Object.assign(previous, player.pos);
   controls.look.yaw = Math.PI / 2;
   controls.look.pitch = 0;
+  inventory.wood = 0;
+  inventory.torch.on = false;
   monster.reset();
   Object.assign(monsterPrevious, monster.pos);
   caughtScreen.classList.remove('show');
 }
 
-// Взаимодействие: кнопка появляется рядом с дверью.
+// Фонарик: один прожектор на камере, всегда в сцене (без перекомпиляции шейдеров).
+const torchLight = new THREE.SpotLight(0xfff1d0, 0, 22, 0.42, 0.55, 1.4);
+torchLight.position.set(0.18, -0.15, 0);
+torchLight.target.position.set(0, 0, -5);
+camera.add(torchLight, torchLight.target);
+scene.add(camera);
+const torchButton = document.querySelector('#btn-light');
+controls.onLight(() => {
+  const torch = inventory.torch;
+  if (torch.docked || torch.charge <= 0 || caughtTime > 0) return;
+  torch.on = !torch.on;
+});
+
+// Взаимодействие: двери и вещи в доме.
 const useButton = document.querySelector('#btn-use');
 let focused = null;
 controls.onUse(() => {
-  if (!focused || caughtTime > 0) return;
-  const { id } = focused.def;
-  if (world.doors.toggle(id, [player])) ambience.door(world.doors.state()[id]);
+  if (!focused?.run || caughtTime > 0) return;
+  focused.run();
 });
 
+function doorAction() {
+  const door = world.doors.target(player.pos, controls.look.yaw);
+  if (!door) return null;
+  const { id, kind } = door.def;
+  return {
+    text: `${door.open ? 'Закрыть' : 'Открыть'} ${kind === 'slide' ? 'ворота' : 'дверь'}`,
+    run: () => {
+      if (world.doors.toggle(id, [player])) ambience.door(world.doors.state()[id]);
+    },
+  };
+}
+
 function updatePrompt() {
-  focused = caughtTime > 0 ? null : world.doors.target(player.pos, controls.look.yaw);
+  focused = caughtTime > 0 ? null
+    : findInteraction(home, inventory, player.pos, controls.look.yaw) ?? doorAction();
   useButton.hidden = !focused;
   if (!focused) return;
-  const name = focused.def.kind === 'slide' ? 'ворота' : 'дверь';
-  const label = `${focused.open ? 'Закрыть' : 'Открыть'} ${name}`;
-  if (useButton.textContent !== label) useButton.textContent = label;
+  useButton.classList.toggle('info', !focused.run);
+  if (useButton.textContent !== focused.text) useButton.textContent = focused.text;
+}
+
+// Строка состояния и короткие сообщения.
+const statusBar = document.querySelector('#status');
+const toast = document.querySelector('#toast');
+let toastTime = 0;
+const MESSAGES = {
+  outage: 'Молния! Электричество отключилось на 5 минут',
+  restored: 'Электричество вернулось',
+  panelsOn: 'Солнечные панели включены',
+  panelsFailed: 'Включение панелей прервано',
+};
+
+function say(text) {
+  toast.textContent = text;
+  toast.classList.add('show');
+  toastTime = 3.5;
+}
+
+function updateStatus(dt) {
+  const d = home.data;
+  const hours = String(Math.floor(d.time)).padStart(2, '0');
+  const minutes = String(Math.floor((d.time % 1) * 6) * 10).padStart(2, '0');
+  const torch = inventory.torch;
+  const text = `${hours}:${minutes} · ${WEATHER[d.weather].name} · Аккумулятор ${Math.floor(d.battery)}%` +
+    ` · Дрова ${inventory.wood} · Фонарик ${torch.docked ? 'на зарядке' : `${Math.floor(torch.charge)}%`}`;
+  if (statusBar.textContent !== text) statusBar.textContent = text;
+  torchButton.disabled = torch.docked || torch.charge <= 0;
+  torchButton.classList.toggle('on', torch.on);
+  torchLight.intensity = torch.on && !torch.docked ? 30 * Math.min(1, 0.35 + torch.charge / 30) : 0;
+  if ((toastTime -= dt) <= 0) toast.classList.remove('show');
 }
 
 function resize() {
@@ -84,6 +147,13 @@ renderer.setAnimationLoop((now) => {
     Object.assign(previous, player.pos);
     Object.assign(monsterPrevious, monster.pos);
     const command = controls.readCommand();
+    // Мир живёт своей жизнью, даже когда игрок пойман.
+    for (const event of home.update(TICK, [inventory.torch])) {
+      if (event === 'thunder') {
+        flash();
+        ambience.thunder();
+      } else say(MESSAGES[event]);
+    }
     if (caughtTime > 0) {
       // Пойман: управление замирает, затем всё начинается заново.
       caughtTime -= TICK;
@@ -106,7 +176,8 @@ renderer.setAnimationLoop((now) => {
   monsterModel.update(monster, monsterSmooth, dt);
   updatePrompt();
   updateCamera(player, smooth, controls.look, dt);
-  updateScene(now / 1000, camera);
-  ambience.update(dt, camera.position);
+  updateStatus(dt);
+  updateScene(now / 1000, dt, camera, home);
+  ambience.update(dt, camera.position, home);
   renderer.render(scene, camera);
 });

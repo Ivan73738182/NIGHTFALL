@@ -11,6 +11,7 @@ export function createMonster(world, seed = 5) {
   const nav = createNav(world.boxes, world.groundAt);
   const rnd = createRandom(seed);
   const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'idle', time: 0 };
+  const warded = (x, z) => (world.wards?.() ?? []).some((w) => Math.hypot(x - w.x, z - w.z) < w.radius);
   let path, repath, notice, unseen, grace, lastKnown, searchLeft, struck;
 
   function setState(state) {
@@ -64,7 +65,7 @@ export function createMonster(world, seed = 5) {
       const step = Math.min(d, left);
       const x = m.pos.x + (dx / d) * step;
       const z = m.pos.z + (dz / d) * step;
-      if (!nav.isFreeAt(x, z)) {
+      if (!nav.isFreeAt(x, z) || warded(x, z)) {
         path = [];
         break;
       }
@@ -82,7 +83,7 @@ export function createMonster(world, seed = 5) {
   const goTo = (point) => { path = nav.findPath(m.pos, point); };
 
   function canReach(target, range) {
-    if (inSafeZone(target.pos.x, target.pos.z)) return false;
+    if (inSafeZone(target.pos.x, target.pos.z) || warded(target.pos.x, target.pos.z)) return false;
     if (Math.hypot(target.pos.x - m.pos.x, target.pos.z - m.pos.z) > range) return false;
     if (Math.abs(target.pos.y - m.pos.y) > 1.6) return false;
     const at = (p, h) => ({ x: p.x, y: p.y + h, z: p.z });

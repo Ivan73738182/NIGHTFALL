@@ -8,6 +8,10 @@ export function createAmbience() {
   let cricketIn = 2;
   let owlIn = 12;
   let creakIn = 5;
+  let crackleIn = 0;
+  let rain;
+  let rainFilter;
+  let noiseBuffer;
 
   function start() {
     if (ctx) {
@@ -44,6 +48,20 @@ export function createAmbience() {
     depth.gain.value = 220;
     gust.connect(depth).connect(filter.frequency);
     gust.start();
+
+    // Дождь: отдельный шум, в доме приглушается фильтром.
+    noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const white = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < white.length; i++) white[i] = Math.random() * 2 - 1;
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = noiseBuffer;
+    hiss.loop = true;
+    rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = 'lowpass';
+    rain = ctx.createGain();
+    rain.gain.value = 0;
+    hiss.connect(rainFilter).connect(rain).connect(master);
+    hiss.start();
   }
 
   function tone({ type = 'sine', from, to = from, at = 0, length, volume, filter }) {
@@ -70,6 +88,24 @@ export function createAmbience() {
     osc.onended = () => gain.disconnect();
   }
 
+  /** Короткий кусок шума: треск дров и раскаты грома. */
+  function burst({ at = 0, length, volume, frequency, type = 'lowpass' }) {
+    const t = ctx.currentTime + at;
+    const source = ctx.createBufferSource();
+    source.buffer = noiseBuffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = frequency;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + length);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(t);
+    source.stop(t + length);
+    source.onended = () => gain.disconnect();
+  }
+
   // Android разрешает звук только после касания.
   window.addEventListener('pointerdown', start);
   document.addEventListener('visibilitychange', () => {
@@ -77,7 +113,15 @@ export function createAmbience() {
     else ctx?.resume();
   });
 
+  let indoors = false;
+
   return {
+    thunder() {
+      if (!ctx || ctx.state !== 'running') return;
+      const cutoff = indoors ? 220 : 600;
+      burst({ at: 0.6, length: 2.8, volume: indoors ? 0.5 : 0.9, frequency: cutoff });
+      burst({ at: 1.3, length: 2.2, volume: 0.4, frequency: cutoff / 2 });
+    },
     /** Щелчок ручки, скрип петель и хлопок при закрытии. */
     door(opening) {
       if (!ctx) return;
@@ -85,16 +129,28 @@ export function createAmbience() {
       tone({ type: 'sawtooth', from: opening ? 110 : 190, to: opening ? 210 : 90, at: 0.05, length: 0.5, volume: 0.12, filter: 800 });
       if (!opening) tone({ from: 130, to: 45, at: 0.52, length: 0.14, volume: 0.35 });
     },
-    update(dt, pos) {
+    update(dt, pos, home) {
       if (!ctx || ctx.state !== 'running') return;
-      const indoors = inSafeZone(pos.x, pos.z);
+      indoors = inSafeZone(pos.x, pos.z);
+      const { weather, fuel } = home.data;
+      const wet = weather === 'storm' ? 0.22 : weather === 'rain' ? 0.12 : 0;
+      const underground = pos.y < 0;
+      rain.gain.setTargetAtTime(wet * (underground ? 0.2 : indoors ? 0.45 : 1), ctx.currentTime, 0.5);
+      rainFilter.frequency.setTargetAtTime(indoors ? 700 : 6000, ctx.currentTime, 0.3);
+      const fireAway = Math.hypot(pos.x + 7.3, pos.y - 1.6, pos.z + 11.5);
+      if (fuel > 0 && fireAway < 9 && (crackleIn -= dt) <= 0) {
+        crackleIn = 0.04 + Math.random() * 0.22;
+        const near = 1 - fireAway / 9;
+        burst({ length: 0.03 + Math.random() * 0.05, volume: 0.25 * near * Math.random(), frequency: 1800, type: 'highpass' });
+        burst({ length: 0.3, volume: 0.12 * near, frequency: 260 });
+      }
       wind.gain.setTargetAtTime(indoors ? 0.12 : 0.32, ctx.currentTime, 0.4);
 
       if ((cricketIn -= dt) <= 0) {
         cricketIn = 1.5 + Math.random() * 3;
-        if (!indoors) for (let i = 0; i < 4; i++) tone({ from: 4300, at: i * 0.07, length: 0.05, volume: 0.018 });
+        if (!indoors && !home.isDay() && !wet) for (let i = 0; i < 4; i++) tone({ from: 4300, at: i * 0.07, length: 0.05, volume: 0.018 });
       }
-      if ((owlIn -= dt) <= 0) {
+      if (!home.isDay() && (owlIn -= dt) <= 0) {
         owlIn = 18 + Math.random() * 25;
         tone({ from: 420, to: 370, length: 0.45, volume: 0.07 });
         tone({ from: 400, to: 330, at: 0.65, length: 0.8, volume: 0.07 });

@@ -1,0 +1,38 @@
+// Небо, солнце/луна и туман по времени суток и погоде.
+import * as THREE from 'three';
+
+const NIGHT = new THREE.Color(0x0b111c);
+const DAY = new THREE.Color(0x8fa6b4);
+const DUSK = new THREE.Color(0x6a4a4a);
+const GREY = new THREE.Color(0x56616c);
+const SKY_NIGHT = new THREE.Color(0x8aa2d6);
+const SKY_DAY = new THREE.Color(0xf2efe4);
+const DIM = { clear: 1, cloudy: 0.75, rain: 0.6, storm: 0.42 };
+
+export function createDaylight(scene, hemi, sun) {
+  const sky = new THREE.Color();
+  let flash = 0;
+  let dim = 1;
+
+  return {
+    flash() {
+      flash = 1;
+    },
+    update(dt, hour, weather) {
+      const up = THREE.MathUtils.smoothstep(hour, 5, 7.5) - THREE.MathUtils.smoothstep(hour, 18.5, 20.5);
+      dim += (DIM[weather] - dim) * Math.min(1, dt * 0.6);
+      sky.copy(NIGHT).lerp(DAY, up).lerp(DUSK, up * (1 - up) * 2);
+      if (weather !== 'clear') sky.lerp(GREY, up * (1 - dim));
+      sky.multiplyScalar(weather === 'storm' ? 0.7 : 1);
+      flash = Math.max(0, flash - dt * 4);
+      const bolt = flash * (0.5 + 0.5 * Math.sin(flash * 25));
+      scene.background.copy(sky).lerp(SKY_DAY, bolt * 0.7);
+      scene.fog.color.copy(scene.background);
+      scene.fog.density = THREE.MathUtils.lerp(0.042, 0.018, up) + (1 - dim) * 0.015;
+      hemi.color.copy(SKY_NIGHT).lerp(SKY_DAY, up);
+      hemi.intensity = THREE.MathUtils.lerp(3.2, 2.6, up) * THREE.MathUtils.lerp(1, dim, up * 0.6) + bolt * 6;
+      sun.color.setHex(0xa9c1ff).lerp(SKY_DAY, up);
+      sun.intensity = THREE.MathUtils.lerp(2.6, 2.4, up) * dim;
+    },
+  };
+}
