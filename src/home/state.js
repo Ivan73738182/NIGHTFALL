@@ -12,6 +12,7 @@ export function createHome(seed = 2024) {
     outage: 0, strikeIn: null,
     fuel: 0, woodbox: HOME.boxLogs,
     docked: [], // фонарики на зарядной станции
+    flow: 0,    // % в секунду: плюс — заряжается, минус — расходуется
   });
   const data = fresh();
   let thunderIn = 6;
@@ -96,8 +97,14 @@ export function createHome(seed = 2024) {
       torch.charge = Math.max(0, torch.charge - HOME.torchDrain * dt);
       if (torch.charge === 0) torch.on = false;
     }
-    data.battery = Math.max(0, Math.min(100, data.battery + flow * dt));
-    data.fuel = Math.max(0, data.fuel - dt);
+    const charge = data.battery;
+    data.battery = Math.max(0, Math.min(100, charge + flow * dt));
+    data.flow = (data.battery - charge) / dt;
+    if (charge > HOME.lowBattery && data.battery <= HOME.lowBattery) events.push('lowBattery');
+    if (charge > 0 && data.battery === 0) events.push('batteryEmpty');
+    const fuel = data.fuel;
+    data.fuel = Math.max(0, fuel - dt);
+    if (fuel > 0 && data.fuel === 0) events.push('fireOut');
     return events;
   }
 
@@ -108,6 +115,12 @@ export function createHome(seed = 2024) {
     },
     isNight: () => data.time >= HOME.nightStart || data.time < HOME.dawn, powered, sunlight, panelBlock, setWeather, blackout,
     burning: () => data.fuel > 0,
+    /** 0…1 — насколько игрок согрет камином (только на первом этаже). */
+    warmth(pos) {
+      if (data.fuel <= 0 || Math.abs(pos.y - SPOTS.fireplace.y) > 1.2) return 0;
+      const d = Math.hypot(pos.x - SPOTS.fireplace.x, pos.z - SPOTS.fireplace.z);
+      return Math.max(0, Math.min(1, (HOME.warmRadius - d) / 2));
+    },
     /** Зоны, куда монстр не может ступить. */
     wards: () => (data.fuel > 0 ? [{ ...SPOTS.fireplace, radius: HOME.wardRadius }] : []),
     startPanels() {

@@ -11,7 +11,33 @@ export function createMonster(world, seed = 5) {
   const nav = createNav(world.boxes, world.groundAt);
   const rnd = createRandom(seed);
   const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'idle', time: 0 };
-  const warded = (x, z) => (world.wards?.() ?? []).some((w) => Math.hypot(x - w.x, z - w.z) < w.radius);
+  const wards = () => world.wards?.() ?? [];
+  const warded = (x, z) => wards().some((w) => Math.hypot(x - w.x, z - w.z) < w.radius);
+  /** Шаг запрещён, только если ведёт вглубь зоны: выйти из неё всегда можно. */
+  const intoWard = (x, z) => wards().some((w) => {
+    const next = Math.hypot(x - w.x, z - w.z);
+    return next < w.radius && next <= Math.hypot(m.pos.x - w.x, m.pos.z - w.z);
+  });
+
+  /** Огонь разгорелся, когда монстр был рядом: пятится наружу. */
+  function retreat(dt) {
+    const ward = wards().find((w) => Math.hypot(m.pos.x - w.x, m.pos.z - w.z) < w.radius);
+    if (!ward) return false;
+    const away = Math.atan2(m.pos.x - ward.x, m.pos.z - ward.z);
+    for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
+      const x = m.pos.x + Math.sin(away + turn) * MONSTER.searchSpeed * dt;
+      const z = m.pos.z + Math.cos(away + turn) * MONSTER.searchSpeed * dt;
+      if (!nav.isFreeAt(x, z) || intoWard(x, z)) continue;
+      m.pos.x = x;
+      m.pos.z = z;
+      m.pos.y = world.groundAt(x, z);
+      m.speed = MONSTER.searchSpeed;
+      break;
+    }
+    turnTo(ward.x, ward.z, dt);
+    path = [];
+    return true;
+  }
   let recover = 0;
   let landed = false;
   let path, repath, notice, unseen, grace, lastKnown, searchLeft, struck;
@@ -69,7 +95,7 @@ export function createMonster(world, seed = 5) {
       const step = Math.min(d, left);
       const x = m.pos.x + (dx / d) * step;
       const z = m.pos.z + (dz / d) * step;
-      if (!nav.isFreeAt(x, z) || warded(x, z)) {
+      if (!nav.isFreeAt(x, z) || intoWard(x, z)) {
         path = [];
         break;
       }
@@ -107,6 +133,8 @@ export function createMonster(world, seed = 5) {
       notice = 0;
       if (m.state === 'chase') setState('idle');
     }
+
+    if (retreat(dt)) return event;
 
     // После удачного удара замирает: у игрока есть шанс убежать.
     if (recover > 0 && m.state !== 'attack') {

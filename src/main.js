@@ -148,6 +148,9 @@ const MESSAGES = {
   morning: 'Наступило утро. Ты дожил',
   panelsOn: 'Солнечные панели включены',
   panelsFailed: 'Включение панелей прервано',
+  lowBattery: 'Аккумулятор почти сел',
+  batteryEmpty: 'Аккумулятор пуст: лампы погасли',
+  fireOut: 'Камин погас — защиты больше нет',
 };
 
 function say(text) {
@@ -156,13 +159,25 @@ function say(text) {
   toastTime = 3.5;
 }
 
+function batteryText(d) {
+  const percent = `${Math.floor(d.battery)}%`;
+  if (d.outage > 0) {
+    const left = Math.ceil(d.outage);
+    return `${percent} · Авария ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  }
+  return `${percent}${d.flow > 0.001 ? ' ▲' : d.flow < -0.001 ? ' ▼' : ''}`;
+}
+
+const warmthOverlay = document.querySelector('#warmth');
+
 function updateStatus(dt) {
+  warmthOverlay.style.opacity = home.warmth(player.pos).toFixed(2);
   const d = home.data;
   const hours = String(Math.floor(d.time)).padStart(2, '0');
   const minutes = String(Math.floor((d.time % 1) * 6) * 10).padStart(2, '0');
   const cycle = home.isNight() ? `Ночь ${d.night}` : `День ${d.night}`;
   const text = `${cycle} · ${hours}:${minutes} · ${WEATHER[d.weather].name}` +
-    ` · Аккумулятор ${Math.floor(d.battery)}%`;
+    ` · Аккумулятор ${batteryText(d)}`;
   if (statusBar.textContent !== text) statusBar.textContent = text;
   const held = heldItem(inventory);
   const lit = held?.kind === 'torch' && held.on;

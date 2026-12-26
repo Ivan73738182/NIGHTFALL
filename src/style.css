@@ -317,3 +317,13 @@ html, body {
   #backpack .slot { height: 44px; }
   #backpack .panel { padding: 8px 16px; }
 }
+
+/* тепло камина */
+#warmth {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(255, 126, 36, 0.2));
+}

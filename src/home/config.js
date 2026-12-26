@@ -14,7 +14,9 @@ export const HOME = {
   maxFuel: 360,
   maxCarry: 3,
   boxLogs: 3,
-  wardRadius: 3,
+  wardRadius: 3,       // защитная зона горящего камина
+  warmRadius: 4,       // где чувствуется тепло
+  lowBattery: 15,      // % — предупреждение
   torchDrain: 0.45,
   torchCharge: 1,
 };

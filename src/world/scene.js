@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inSafeZone } from '../monster/nav.js';
 import { createBuilding } from './building.js';
 import { createDaylight } from './daylight.js';
 import { createDoorViews } from './doors.js';
@@ -6,6 +7,7 @@ import { createFire } from './fire.js';
 import { createFog } from './fog.js';
 import { createForest } from './forest.js';
 import { createGround } from './ground.js';
+import { createIndicators } from './indicators.js';
 import { createLighting } from './lighting.js';
 import { createMaterials } from './materials.js';
 import { createProps } from './props.js';
@@ -25,6 +27,9 @@ export function createScene(world, renderer) {
   const sky = createSky();
   scene.add(sky.object);
   const fire = createFire();
+  const indicators = createIndicators();
+  scene.add(indicators.object);
+  let indoorLight = 1;
   const rain = createRain();
   scene.add(fire.object, rain.object);
 
@@ -39,6 +44,12 @@ export function createScene(world, renderer) {
       daylight.update(dt, home.data.time, home.data.weather);
       sky.update(dt, home.data.time, home.data.weather, camera, scene.background);
       lighting.setPower(on);
+      // Внутри дома небо почти не светит: без ламп по-настоящему темно.
+      const { x, y, z } = camera.position;
+      const inside = inSafeZone(x, z) ? (on ? 0.75 : 0.38) * (y < 0 ? 0.7 : 1) : 1;
+      indoorLight += (inside - indoorLight) * Math.min(1, dt * 4);
+      lighting.hemi.intensity *= indoorLight;
+      indicators.update(t, home);
       materials.lamp.color.setHex(on ? 0xffd9a0 : 0x3a3630);
       materials.green.color.setHex(on ? 0x3ddc7a : 0x4a1414);
       fire.update(t, home.data.fuel);

@@ -150,3 +150,43 @@ test('монстр не заходит в защитную зону огня', (
     assert.ok(Math.hypot(m.pos.x, m.pos.z - 10) >= 4 - 1e-9);
   }
 });
+
+test('огонь разгорелся рядом с монстром — он выходит из зоны, а не застревает', () => {
+  const fire = { on: false };
+  const world = { boxes: [], groundAt: () => 0, wards: () => (fire.on ? [{ x: 0, z: 0, radius: 4 }] : []) };
+  const m = createMonster(world);
+  m.pos.x = 1; m.pos.z = 0.5;
+  fire.on = true;
+  const target = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, crouching: false };
+  for (let i = 0; i < 4 / TICK; i++) assert.notEqual(m.update(target, TICK), 'hit');
+  assert.ok(Math.hypot(m.pos.x, m.pos.z) >= 4 - 0.1);
+});
+
+test('у границы огня монстр останавливается и смотрит на игрока', () => {
+  const world = { boxes: [], groundAt: () => 0, wards: () => [{ x: 0, z: 0, radius: 4 }] };
+  const m = createMonster(world);
+  const target = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, crouching: false };
+  // Пережидаем защиту после появления, потом ставим лицом к игроку.
+  for (let i = 0; i < 7 / TICK; i++) m.update({ ...target, downed: true }, TICK);
+  m.pos.x = 0; m.pos.z = 9; m.yaw = Math.PI; // дом занимает z от -20 до -8, поэтому стоим с другой стороны
+  // Игрок шумит — монстр идёт на звук, а не бродит мимо.
+  for (let i = 0; i < 12 / TICK; i++) m.update({ ...target, noise: 14 }, TICK);
+  assert.ok(Math.hypot(m.pos.x, m.pos.z) < 5, 'подошёл к границе');
+  assert.equal(m.speed, 0);
+  assert.ok(Math.cos(m.yaw - Math.PI) > 0.98, 'смотрит на игрока');
+});
+
+test('события: камин погас, аккумулятор садится и пустеет; тепло рядом с огнём', () => {
+  const h = createHome();
+  h.data.time = 23;
+  h.data.fuel = 1;
+  assert.ok(h.warmth({ ...SPOTS.fireplace, x: SPOTS.fireplace.x + 1 }) > 0.9);
+  assert.equal(h.warmth({ x: SPOTS.fireplace.x, y: 3.2, z: SPOTS.fireplace.z }), 0);
+  assert.ok(run(h, 2).includes('fireOut'));
+  assert.equal(h.warmth(SPOTS.fireplace), 0);
+  h.data.battery = HOME.lowBattery + 0.01;
+  assert.ok(run(h, 1).includes('lowBattery'));
+  assert.ok(h.data.flow < 0);
+  h.data.battery = 0.01;
+  assert.ok(run(h, 1).includes('batteryEmpty'));
+});
