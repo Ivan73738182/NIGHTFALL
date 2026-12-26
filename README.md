@@ -43,3 +43,8 @@
 
 `src/car/car.js` — движение, столкновения, 4 места, бензин и канистры; `src/world/car.js` — кузов, салон, руль, приборы, фары.
 Грунтовая дорога — `ROAD` в `world/plan/terrain.js`. В машине: джойстик вперёд/назад — газ и тормоз, вбок — руль.
+
+## Build 006, этап F
+
+Меню и настройки — `src/ui/menu.js`, `src/settings.js`. Сохранения — `src/save/` (3 одиночных слота, 5 для LAN).
+Иконка: `python3 scripts/make-icons.py` → `resources/android/res`, в APK копирует `scripts/patch-android.mjs`.

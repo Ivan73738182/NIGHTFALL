@@ -13,6 +13,31 @@ export function createAmbience() {
   let rainFilter;
   let noiseBuffer;
   let hushed = 0;
+  let sfx;      // двери, гром, стуки, огонь
+  let ambient;  // ветер, дождь, ночные птицы, музыка меню
+  let drone;
+  const volume = { sfx: 0.8, music: 0.7 };
+
+  function applyVolume() {
+    if (!ctx) return;
+    sfx.gain.value = volume.sfx * 1.25;
+    ambient.gain.value = volume.music * 1.4;
+  }
+
+  /** Низкий тревожный гул для меню. */
+  function createDrone() {
+    drone = ctx.createGain();
+    drone.gain.value = 0;
+    drone.connect(ambient);
+    for (const [frequency, level] of [[55, 0.5], [55.6, 0.5], [82.4, 0.25], [164.8, 0.06]]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = frequency;
+      gain.gain.value = level;
+      osc.connect(gain).connect(drone);
+      osc.start();
+    }
+  }
 
   function start() {
     if (ctx) {
@@ -23,6 +48,12 @@ export function createAmbience() {
     master = ctx.createGain();
     master.gain.value = 0.7;
     master.connect(ctx.destination);
+    sfx = ctx.createGain();
+    ambient = ctx.createGain();
+    sfx.connect(master);
+    ambient.connect(master);
+    applyVolume();
+    createDrone();
 
     const buffer = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -39,7 +70,7 @@ export function createAmbience() {
     filter.frequency.value = 500;
     wind = ctx.createGain();
     wind.gain.value = 0.3;
-    noise.connect(filter).connect(wind).connect(master);
+    noise.connect(filter).connect(wind).connect(ambient);
     noise.start();
 
     // Порывы.
@@ -61,11 +92,11 @@ export function createAmbience() {
     rainFilter.type = 'lowpass';
     rain = ctx.createGain();
     rain.gain.value = 0;
-    hiss.connect(rainFilter).connect(rain).connect(master);
+    hiss.connect(rainFilter).connect(rain).connect(ambient);
     hiss.start();
   }
 
-  function tone({ type = 'sine', from, to = from, at = 0, length, volume, filter }) {
+  function tone({ type = 'sine', from, to = from, at = 0, length, volume, filter, out = sfx }) {
     const t = ctx.currentTime + at;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -83,7 +114,7 @@ export function createAmbience() {
       band.Q.value = 6;
       node = osc.connect(band);
     }
-    node.connect(gain).connect(master);
+    node.connect(gain).connect(out);
     osc.start(t);
     osc.stop(t + length);
     osc.onended = () => gain.disconnect();
@@ -101,7 +132,7 @@ export function createAmbience() {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(volume, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + length);
-    source.connect(filter).connect(gain).connect(master);
+    source.connect(filter).connect(gain).connect(sfx);
     source.start(t);
     source.stop(t + length);
     source.onended = () => gain.disconnect();
@@ -123,6 +154,28 @@ export function createAmbience() {
   }
 
   return {
+    /** Значения 0…1 из настроек. */
+    setVolumes(effects, music) {
+      volume.sfx = effects;
+      volume.music = music;
+      applyVolume();
+    },
+    /** Звуки главного меню: ветер, гул, сверчки и сова. */
+    menu(dt) {
+      if (!ctx || ctx.state !== 'running') return;
+      drone.gain.setTargetAtTime(0.11, ctx.currentTime, 1.5);
+      wind.gain.setTargetAtTime(0.26, ctx.currentTime, 0.8);
+      rain.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
+      if ((cricketIn -= dt) <= 0) {
+        cricketIn = 2 + Math.random() * 3;
+        for (let i = 0; i < 4; i++) tone({ from: 4300, at: i * 0.07, length: 0.05, volume: 0.015, out: ambient });
+      }
+      if ((owlIn -= dt) <= 0) {
+        owlIn = 14 + Math.random() * 15;
+        tone({ from: 420, to: 370, length: 0.45, volume: 0.06, out: ambient });
+        tone({ from: 400, to: 330, at: 0.65, length: 0.8, volume: 0.06, out: ambient });
+      }
+    },
     /** Странные звуки из точки at; чем дальше, тем тише. */
     scare(type, at, listener) {
       if (type === 'hush') hushed = 6;
@@ -151,6 +204,7 @@ export function createAmbience() {
     },
     update(dt, pos, home) {
       if (!ctx || ctx.state !== 'running') return;
+      drone.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
       indoors = inSafeZone(pos.x, pos.z);
       const { weather, fuel } = home.data;
       const wet = weather === 'storm' ? 0.22 : weather === 'rain' ? 0.12 : 0;
@@ -169,12 +223,12 @@ export function createAmbience() {
 
       if (hushed <= 0 && (cricketIn -= dt) <= 0) {
         cricketIn = 1.5 + Math.random() * 3;
-        if (!indoors && !home.isDay() && !wet) for (let i = 0; i < 4; i++) tone({ from: 4300, at: i * 0.07, length: 0.05, volume: 0.018 });
+        if (!indoors && !home.isDay() && !wet) for (let i = 0; i < 4; i++) tone({ from: 4300, at: i * 0.07, length: 0.05, volume: 0.018, out: ambient });
       }
       if (hushed <= 0 && !home.isDay() && (owlIn -= dt) <= 0) {
         owlIn = 18 + Math.random() * 25;
-        tone({ from: 420, to: 370, length: 0.45, volume: 0.07 });
-        tone({ from: 400, to: 330, at: 0.65, length: 0.8, volume: 0.07 });
+        tone({ from: 420, to: 370, length: 0.45, volume: 0.07, out: ambient });
+        tone({ from: 400, to: 330, at: 0.65, length: 0.8, volume: 0.07, out: ambient });
       }
       if ((creakIn -= dt) <= 0) {
         creakIn = 5 + Math.random() * 9;

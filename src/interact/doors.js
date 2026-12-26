@@ -66,6 +66,14 @@ export function createDoors() {
     set,
     toggle: (id, actors) => set(id, !list.find((d) => d.def.id === id)?.open, actors),
     state: () => Object.fromEntries(list.map((d) => [d.def.id, d.open])),
+    /** Из сохранения: двери сразу в нужном положении. */
+    restore(saved = {}) {
+      for (const door of list) {
+        door.open = Boolean(saved[door.def.id]);
+        door.progress = door.open ? 1 : 0;
+        place(door, door.open);
+      }
+    },
     update(dt, actors = []) {
       for (const door of list) {
         const goal = door.open ? 1 : 0;

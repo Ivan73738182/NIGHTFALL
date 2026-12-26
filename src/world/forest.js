@@ -120,6 +120,7 @@ export function createForest() {
   }
 
   // Трава и ветки видны только рядом.
+  const small = []; // трава и ветки: на низком качестве выключаются
   const blade = new THREE.ConeGeometry(0.035, 0.4, 3, 1, true).translate(0, 0.2, 0);
   const tuft = mergeGeometries([-0.5, 0, 0.5].map((a, i) =>
     blade.clone().rotateZ(a).rotateY(i * 2.1)));
@@ -134,6 +135,7 @@ export function createForest() {
       lod.addLevel(instanced(geometry, material, items, cx, cz, place), 0);
       lod.addLevel(new THREE.Object3D(), distance, 0.1);
       group.add(lod);
+      small.push(lod);
     }
   }
 
@@ -158,5 +160,11 @@ export function createForest() {
     group.add(mesh);
   }
 
-  return { object: group, update: (t) => { time.value = t; } };
+  return {
+    object: group,
+    update: (t) => { time.value = t; },
+    setDetail(on) {
+      for (const lod of small) lod.visible = on;
+    },
+  };
 }

@@ -1,5 +1,6 @@
-// Альбомная ориентация и полный экран. Запускается после `cap add android`.
-import { readFileSync, writeFileSync } from 'node:fs';
+// Альбомная ориентация, полный экран и иконка. Запускается после `cap add android`.
+import { copyFileSync, cpSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
 const manifest = 'android/app/src/main/AndroidManifest.xml';
 const xml = readFileSync(manifest, 'utf8');
@@ -42,3 +43,10 @@ public class MainActivity extends BridgeActivity {
 }
 `,
 );
+
+// Фирменная иконка и тёмный экран запуска вместо стандартных.
+const res = 'android/app/src/main/res';
+cpSync('resources/android/res', res, { recursive: true });
+for (const file of readdirSync(res, { recursive: true })) {
+  if (basename(file) === 'splash.png') copyFileSync('resources/android/splash.png', join(res, file));
+}

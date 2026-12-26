@@ -10,15 +10,16 @@ export function createItemViews(scene) {
   const seen = new Set();
 
   function place(id, kind, x, y, z, yaw) {
-    let view = views.get(id);
+    const key = `${id}:${kind}`; // после загрузки номер может достаться другой вещи
+    let view = views.get(key);
     if (!view) {
       view = createItemModel(kind, worldMaterial);
-      views.set(id, view);
+      views.set(key, view);
       group.add(view);
     }
     view.position.set(x, y, z);
     view.rotation.y = yaw;
-    seen.add(id);
+    seen.add(key);
   }
 
   return function sync(dropped, docked) {

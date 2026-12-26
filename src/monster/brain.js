@@ -77,6 +77,15 @@ export function createMonster(world, seed = 5) {
     setState(shouldAppear() ? 'patrol' : 'away');
   };
 
+  /** Из сохранения: место то же, но погоню и слухи он не помнит. */
+  m.restore = (saved) => {
+    m.reset();
+    if (saved.state === 'away') return setState('away');
+    place(saved.pos);
+    m.yaw = saved.yaw;
+    setState(saved.state === 'return' || saved.enraged ? 'return' : 'patrol');
+  };
+
   /** Звук в точке: дверь, шум вещей. Дойдёт ли — решают расстояние и стены. */
   m.hear = (point, radius = MONSTER.doorHear) => {
     if (m.state !== 'away' && hears(m.pos, point, radius, world.boxes)) sound = { x: point.x, y: point.y, z: point.z };

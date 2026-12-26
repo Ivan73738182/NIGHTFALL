@@ -123,6 +123,10 @@ export function createTouchControls(root) {
   return {
     look,
     release: releaseAll,
+    crouch(on) {
+      held.crouch = on;
+      $('#btn-crouch').classList.toggle('pressed', on);
+    },
     /** В машине остаются только джойстик, обзор и фары. */
     drive(on) {
       releaseAll();

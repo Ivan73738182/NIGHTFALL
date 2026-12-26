@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import './style.css';
-import { TICK } from './config.js';
+import { LOOK, TICK } from './config.js';
+import { apply, capture } from './save/snapshot.js';
+import { createSlots } from './save/slots.js';
+import { loadSettings, normalize, QUALITY, saveSettings } from './settings.js';
+import { createMenu } from './ui/menu.js';
 import { WEATHER } from './home/config.js';
 import { createTouchControls } from './input/touch.js';
 import { createCameraRig } from './player/camera.js';
@@ -32,7 +36,6 @@ const renderer = new THREE.WebGLRenderer({
   antialias: true,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 
 const world = createWorld();
 const home = createHome();
@@ -47,7 +50,9 @@ const items = createItemWorld();
 const CANISTERS = [{ x: 9.25, y: 0.02, z: -14.4 }, { x: 9.25, y: 0.02, z: -15.1 }];
 let inventory = items.loadout();
 CANISTERS.forEach((spot) => items.spawn('fuel', spot));
-const { scene, update: updateScene, flash } = createScene(world, renderer);
+const {
+  scene, update: updateScene, flash, refresh: refreshLight, setQuality,
+} = createScene(world, renderer);
 const ambience = createAmbience();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
 const updateCamera = createCameraRig(camera, world.boxes);
@@ -338,13 +343,174 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// ——— Меню, настройки и сохранения ———
+/** localStorage может быть недоступен — тогда игра работает без сохранений. */
+const storage = {
+  getItem: (k) => window.localStorage.getItem(k),
+  setItem: (k, v) => window.localStorage.setItem(k, v),
+  removeItem: (k) => window.localStorage.removeItem(k),
+};
+const slots = createSlots(storage);
+const LOOK_BASE = LOOK.sensitivity;
+let settings = loadSettings(storage);
+let mode = 'menu'; // menu | game | paused
+let slot = null;
+let autosaveIn = 60;
+
+const fpsLabel = document.querySelector('#fps');
+const pauseNote = document.querySelector('#pause-note');
+
+function applySettings() {
+  const quality = QUALITY[settings.quality];
+  LOOK.sensitivity = LOOK_BASE * settings.sensitivity;
+  ambience.setVolumes(settings.sfx, settings.music);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.pixelRatio));
+  setQuality(quality);
+  resize();
+  fpsLabel.hidden = !settings.showFps;
+}
+
+const gameState = () => ({
+  home, world, items, car, monster, director, player, look: controls.look, inventory, vitals,
+});
+
+/** Сохраняет идущую игру в её слот. */
+function save() {
+  if (slot === null || mode === 'menu') return false;
+  autosaveIn = 60;
+  return slots.write('solo', slot, capture(gameState()));
+}
+
+function setMode(next) {
+  mode = next;
+  hud.hidden = next !== 'game';
+  if (next !== 'game') {
+    controls.release();
+    bagUI.close();
+  }
+  if (next === 'menu') downedScreen.hidden = true;
+  accumulator = 0;
+  refreshLight();
+}
+
+function play(index) {
+  const existing = slots.read('solo', index);
+  restart();
+  slot = index;
+  if (existing && !existing.damaged) {
+    try {
+      const loaded = apply(gameState(), existing);
+      inventory = loaded.inventory;
+      vitals = loaded.vitals;
+      controls.crouch(loaded.crouching);
+    } catch (error) {
+      console.error('Сохранение повреждено', error);
+      restart();
+      slot = null; // чужой слот не перезаписываем
+      return;
+    }
+    Object.assign(previous, player.pos);
+    Object.assign(monsterPrevious, monster.pos);
+    Object.assign(carPrevious, car.state);
+    if (seatIndex() >= 0) {
+      const { yaw, pitch } = controls.look;
+      controls.drive(true);
+      Object.assign(controls.look, { yaw, pitch });
+    }
+    updateCamera.snap(controls.look);
+  } else updateCamera.snap(controls.look);
+  menu.show(null);
+  setMode('game');
+  save();
+}
+
+function pause() {
+  if (mode !== 'game') return;
+  setMode('paused');
+  save();
+  pauseNote.textContent = '';
+  menu.show('pause');
+}
+
+const menu = createMenu({
+  slots: () => slots.list('solo'),
+  play,
+  remove: (index) => slots.remove('solo', index),
+  resume() {
+    menu.show(null);
+    setMode('game');
+  },
+  save() {
+    pauseNote.textContent = save() ? 'Игра сохранена' : 'Не удалось сохранить';
+  },
+  exit() {
+    save();
+    slot = null;
+    setMode('menu');
+    menu.show('main');
+  },
+  settings: () => settings,
+  change(key, value) {
+    settings = normalize({ ...settings, [key]: value });
+    saveSettings(storage, settings);
+    applySettings();
+  },
+});
+
+document.querySelector('#btn-pause').addEventListener('click', pause);
+restartButton.addEventListener('click', save);
+// Свернули или закрыли игру — сохраняемся.
+document.addEventListener('visibilitychange', () => document.hidden && pause());
+window.addEventListener('pagehide', save);
+
+// Фон меню: настоящий дом в вечернем лесу.
+const menuHome = {
+  data: { time: 20.1, weather: 'clear', fuel: 200, battery: 100, docked: [], outage: 0 },
+  powered: () => true,
+};
+
+function renderMenu(now, dt) {
+  const t = now / 1000;
+  camera.position.set(1 + Math.sin(t * 0.07) * 3, 3, 1.2);
+  camera.lookAt(-4.5, 2.6, -14);
+  monsterModel.update({ state: 'away', yaw: 0 }, monster.pos, dt);
+  monsterModel.silhouette(null, 0, player.pos, dt);
+  syncPrints(director.data.prints);
+  carView.update(car.state, car.state);
+  syncItems(items.state.dropped, menuHome.data.docked);
+  torchLight.intensity = 0;
+  updateHands(null, dt, player, 1);
+  updateScene(t, dt, camera, menuHome);
+  ambience.menu(dt);
+}
+
+let frames = 0;
+let framesAt = performance.now();
+
+function countFrame(now) {
+  frames += 1;
+  if (now - framesAt < 500) return;
+  fpsLabel.textContent = `${Math.round((frames * 1000) / (now - framesAt))} FPS`;
+  frames = 0;
+  framesAt = now;
+}
+
 let last = performance.now();
 let accumulator = 0;
 
 // Физика идёт с фиксированным шагом, картинка интерполируется между тиками.
 renderer.setAnimationLoop((now) => {
+  // Ограничение кадров: бережёт батарею и греет меньше.
+  if (settings.fps === 30 && now - last < 1000 / 30 - 2) return;
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
   last = now;
+  countFrame(now);
+  if (mode !== 'game') {
+    if (mode === 'menu') renderMenu(now, dt);
+    renderer.render(scene, camera);
+    return;
+  }
+  if ((autosaveIn -= dt) <= 0) save();
   accumulator += dt;
   while (accumulator >= TICK) {
     Object.assign(previous, player.pos);
@@ -358,6 +524,7 @@ renderer.setAnimationLoop((now) => {
         flash();
         ambience.thunder();
       } else say(MESSAGES[event]);
+      if (event === 'morning') autosaveIn = 0; // новый день — сохраняемся
       // Каждое утро в гараже появляется канистра, если запас кончился.
       if (event === 'morning' && !items.state.dropped.some((d) => d.item.kind === 'fuel')) {
         items.spawn('fuel', CANISTERS[0]);
@@ -426,3 +593,7 @@ renderer.setAnimationLoop((now) => {
   ambience.update(dt, camera.position, home);
   renderer.render(scene, camera);
 });
+
+applySettings();
+hud.hidden = true;
+menu.show('main');

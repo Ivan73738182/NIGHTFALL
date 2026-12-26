@@ -21,6 +21,10 @@ export function createDaylight(scene, hemi, sun, renderer) {
     flash() {
       flash = 1;
     },
+    /** Время резко сменилось (меню, загрузка) — тени пересчитать сразу. */
+    refresh() {
+      shadowIn = 0;
+    },
     update(dt, hour, weather) {
       const up = THREE.MathUtils.smoothstep(hour, 5, 7.5) - THREE.MathUtils.smoothstep(hour, 18.5, 20.5);
       dim += (DIM[weather] - dim) * Math.min(1, dt * 0.6);

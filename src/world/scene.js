@@ -36,6 +36,16 @@ export function createScene(world, renderer) {
   return {
     scene,
     flash: daylight.flash,
+    refresh: daylight.refresh,
+    setQuality({ shadows, grass }) {
+      forest.setDetail(grass);
+      if (renderer.shadowMap.enabled === shadows) return;
+      renderer.shadowMap.enabled = shadows;
+      renderer.shadowMap.needsUpdate = true;
+      scene.traverse((node) => {
+        for (const material of [node.material].flat()) if (material) material.needsUpdate = true;
+      });
+    },
     update(t, dt, camera, home, flicker = 0) {
       // Мигание: свет есть, но на мгновения пропадает.
       const on = home.powered() && !(flicker > 0 && Math.sin(t * 43) + Math.sin(t * 17) < -0.3);
