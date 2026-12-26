@@ -10,11 +10,20 @@ export const onBuilding = (x, z) =>
 
 const PATH = [[0, 26], [0, 22], [-3, 15], [2.5, 8], [1, 1], [0, -4], [0, -5.5]];
 
-export function distanceToPath(x, z) {
+/** Грунтовая дорога: из гаража и по кругу через лес. */
+export const ROAD = [
+  [11.25, -9], [11.25, 1], [13, 9], [10, 18], [1, 22], [-10, 20],
+  [-17, 11], [-16, 2], [-8, 1], [2, 1.5], [11.25, 1],
+];
+
+export const distanceToPath = (x, z) => distanceToLine(PATH, x, z);
+export const distanceToRoad = (x, z) => distanceToLine(ROAD, x, z);
+
+function distanceToLine(line, x, z) {
   let best = Infinity;
-  for (let i = 1; i < PATH.length; i++) {
-    const [ax, az] = PATH[i - 1];
-    const [bx, bz] = PATH[i];
+  for (let i = 1; i < line.length; i++) {
+    const [ax, az] = line[i - 1];
+    const [bx, bz] = line[i];
     const dx = bx - ax;
     const dz = bz - az;
     const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));

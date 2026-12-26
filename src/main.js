@@ -10,6 +10,8 @@ import {
 } from './player/vitals.js';
 import { findInteraction } from './home/interactions.js';
 import { createHome } from './home/state.js';
+import { createCar, EYE, SEATS, toWorld } from './car/car.js';
+import { createCarView } from './world/car.js';
 import { createDirector } from './events/director.js';
 import { createPrintsView } from './events/views.js';
 import { heldItem, indexOfKind, ITEMS, moveItem, selectSlot, toggleTorch } from './items/inventory.js';
@@ -38,9 +40,13 @@ world.wards = home.wards;
 world.hour = () => home.data.time;
 world.lamps = home.powered;
 const director = createDirector();
+const car = createCar(world);
+world.carBody = car.bodyPoints;
 world.quietNight = () => director.data.quietNight;
 const items = createItemWorld();
+const CANISTERS = [{ x: 9.25, y: 0.02, z: -14.4 }, { x: 9.25, y: 0.02, z: -15.1 }];
 let inventory = items.loadout();
+CANISTERS.forEach((spot) => items.spawn('fuel', spot));
 const { scene, update: updateScene, flash } = createScene(world, renderer);
 const ambience = createAmbience();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
@@ -56,6 +62,10 @@ const nav = createNav(world.boxes, world.groundAt);
 const monsterModel = createMonsterModel(scene);
 const monsterPrevious = { ...monster.pos };
 const monsterSmooth = { ...monster.pos };
+const carPrevious = { ...car.state };
+const carSmooth = { ...car.state };
+const ME = 'me'; // в LAN здесь будет номер игрока
+const seatIndex = () => car.seatOf(ME);
 let vitals = createVitals();
 const hud = document.querySelector('#hud');
 const downedScreen = document.querySelector('#downed');
@@ -74,6 +84,10 @@ function restart() {
   Object.assign(monsterPrevious, monster.pos);
   items.reset();
   inventory = items.loadout();
+  CANISTERS.forEach((spot) => items.spawn('fuel', spot));
+  car.reset();
+  Object.assign(carPrevious, car.state);
+  controls.drive(false);
   bagUI.close();
   downedScreen.hidden = true;
 }
@@ -86,20 +100,26 @@ camera.add(torchLight, torchLight.target);
 scene.add(camera);
 const updateHands = createHands(camera);
 const syncItems = createItemViews(scene);
+const carView = createCarView(scene);
 const syncPrints = createPrintsView(scene, world.groundAt);
 const torchButton = document.querySelector('#btn-light');
 controls.onLight(() => {
   if (vitals.state !== 'alive') return;
+  if (seatIndex() >= 0) {
+    // За рулём кнопка фонарика включает фары.
+    if (seatIndex() === 0) car.state.lights = !car.state.lights;
+    return;
+  }
   const problem = toggleTorch(inventory);
   if (problem) say(problem);
 });
 
 const bagUI = createInventoryUI({
   open: () => controls.release(),
-  select: (i) => vitals.state === 'alive' && selectSlot(inventory, i),
+  select: (i) => vitals.state === 'alive' && seatIndex() < 0 && selectSlot(inventory, i),
   move: (from, to) => vitals.state === 'alive' && moveItem(inventory, from, to),
   drop(index) {
-    if (vitals.state !== 'alive') return;
+    if (vitals.state !== 'alive' || seatIndex() >= 0) return;
     items.drop(inventory, index, player.pos, controls.look.yaw, world.boxes, world.groundAt);
   },
 });
@@ -140,9 +160,50 @@ function itemAction() {
   };
 }
 
+function sit(seat) {
+  if (!car.enter(seat, ME)) return;
+  controls.drive(true);
+  controls.look.yaw = 0; // в машине взгляд считается от её носа
+  controls.look.pitch = -0.2;
+  inventory.held = null;
+  for (const item of inventory.slots) if (item?.kind === 'torch') item.on = false;
+  Object.assign(player.vel, { x: 0, y: 0, z: 0 });
+}
+
+function leave(force = false) {
+  const worldYaw = car.state.yaw + controls.look.yaw;
+  const spot = car.exit(ME, force);
+  if (!spot) return false;
+  Object.assign(player.pos, spot);
+  Object.assign(previous, spot);
+  player.crouching = false;
+  controls.look.yaw = worldYaw;
+  controls.drive(false);
+  updateCamera.snap(controls.look);
+  return true;
+}
+
+const exitButton = document.querySelector('#btn-exit');
+exitButton.addEventListener('pointerdown', () => {
+  if (vitals.state === 'alive' && !leave()) say('Здесь не выйти');
+});
+
+function carAction() {
+  const near = Math.hypot(player.pos.x - car.state.x, player.pos.z - car.state.z) < 2.9;
+  if (near && heldItem(inventory)?.kind === 'fuel') {
+    if (car.state.fuel > 99) return { text: 'Бак полон' };
+    return { text: `Заправить · бак ${Math.floor(car.state.fuel)}%`, run: () => car.refuel(inventory) };
+  }
+  const seat = car.nearestSeat(player.pos);
+  return seat < 0 ? null : { text: SEATS[seat].name, run: () => sit(seat) };
+}
+
 function updatePrompt() {
-  focused = vitals.state !== 'alive' ? null
+  const seated = seatIndex() >= 0;
+  exitButton.hidden = !seated || Math.abs(car.state.speed) > 1.5;
+  focused = vitals.state !== 'alive' || seated ? null
     : itemAction()
+      ?? carAction()
       ?? findInteraction(home, inventory, player.pos, controls.look.yaw, items.create)
       ?? doorAction();
   useButton.hidden = !focused;
@@ -205,7 +266,20 @@ function updateEvents(dt) {
   }
 }
 
+const dash = document.querySelector('#dash');
+const dashSpeed = document.querySelector('#dash-speed');
+const fuelBar = document.querySelector('#bar-fuel');
+
+function updateDash() {
+  dash.hidden = seatIndex() < 0;
+  if (dash.hidden) return;
+  const speed = String(Math.round(Math.abs(car.state.speed) * 3.6));
+  if (dashSpeed.textContent !== speed) dashSpeed.textContent = speed;
+  fuelBar.style.transform = `scaleX(${car.state.fuel / 100})`;
+}
+
 function updateStatus(dt) {
+  updateDash();
   warmthOverlay.style.opacity = home.warmth(player.pos).toFixed(2);
   const d = home.data;
   const hours = String(Math.floor(d.time)).padStart(2, '0');
@@ -216,8 +290,9 @@ function updateStatus(dt) {
   if (statusBar.textContent !== text) statusBar.textContent = text;
   const held = heldItem(inventory);
   const lit = held?.kind === 'torch' && held.on;
-  torchButton.disabled = indexOfKind(inventory, 'torch') < 0;
-  torchButton.classList.toggle('on', lit);
+  const seat = seatIndex();
+  torchButton.disabled = seat < 0 ? indexOfKind(inventory, 'torch') < 0 : seat !== 0;
+  torchButton.classList.toggle('on', seat < 0 ? lit : car.state.lights);
   torchLight.intensity = lit ? 30 * Math.min(1, 0.35 + held.charge / 30) : 0;
   if ((toastTime -= dt) <= 0) toast.classList.remove('show');
   updateVitals();
@@ -274,6 +349,7 @@ renderer.setAnimationLoop((now) => {
   while (accumulator >= TICK) {
     Object.assign(previous, player.pos);
     Object.assign(monsterPrevious, monster.pos);
+    Object.assign(carPrevious, car.state);
     const command = controls.readCommand();
     // Мир живёт своей жизнью, даже когда игрок пойман.
     const torches = inventory.slots.filter((i) => i?.kind === 'torch');
@@ -282,14 +358,30 @@ renderer.setAnimationLoop((now) => {
         flash();
         ambience.thunder();
       } else say(MESSAGES[event]);
+      // Каждое утро в гараже появляется канистра, если запас кончился.
+      if (event === 'morning' && !items.state.dropped.some((d) => d.item.kind === 'fuel')) {
+        items.spawn('fuel', CANISTERS[0]);
+      }
     }
-    world.doors.update(TICK, [player]);
+    const seated = seatIndex() >= 0;
+    world.doors.update(TICK, seated ? car.bodyPoints() : [player, ...car.bodyPoints()]);
+    car.update(TICK, seatIndex() === 0 ? { throttle: command.moveY, steer: command.moveX } : {},
+      monster.state === 'away' ? [] : [{ x: monster.pos.x, z: monster.pos.z, r: 0.5 }]);
     const allowed = stepVitals(vitals, command, player, TICK);
-    stepPlayer(player, allowed, TICK, world.boxes, world.groundAt);
+    if (seated) {
+      const at = toWorld(car.state, SEATS[seatIndex()].x, SEATS[seatIndex()].z);
+      Object.assign(player.pos, at);
+      // Мотор слышно: стоящий — тише, едущий — далеко.
+      vitals.noise = car.state.fuel > 0 && car.state.seats[0] !== null ? (car.state.speed ? 20 : 9) : 0;
+    } else stepPlayer(player, allowed, TICK, world.boxes, world.groundAt);
+    const speed = seated ? car.state.speed : 0;
     const target = {
-      pos: player.pos, vel: player.vel, crouching: player.crouching,
+      pos: player.pos,
+      vel: seated ? { x: -Math.sin(car.state.yaw) * speed, y: 0, z: -Math.cos(car.state.yaw) * speed } : player.vel,
+      crouching: !seated && player.crouching,
       noise: vitals.noise, downed: vitals.state !== 'alive',
-      light: Boolean(heldItem(inventory)?.on),
+      light: seated ? car.state.lights : Boolean(heldItem(inventory)?.on),
+      shielded: seated && Math.abs(speed) > 2, // на ходу не достать
     };
     const action = monster.update(target, TICK);
     if (action === 'enraged') say(MESSAGES.enraged);
@@ -302,6 +394,7 @@ renderer.setAnimationLoop((now) => {
       for (const item of inventory.slots) if (item?.kind === 'torch') item.on = false;
       bagUI.close();
       controls.stand();
+      if (seatIndex() >= 0) leave(true); // выпал из машины
     }
     accumulator -= TICK;
   }
@@ -314,12 +407,19 @@ renderer.setAnimationLoop((now) => {
   const spot = director.data.silhouette;
   monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, player.pos, dt);
   syncPrints(director.data.prints);
+  for (const key of ['x', 'y', 'z', 'yaw']) carSmooth[key] = carPrevious[key] + (car.state[key] - carPrevious[key]) * a;
+  carView.update(carSmooth, car.state);
   updatePrompt();
-  updateCamera(player, smooth, controls.look, dt, vitals.state !== 'alive');
+  if (seatIndex() >= 0) {
+    const seatPose = SEATS[seatIndex()];
+    const eye = toWorld(carSmooth, seatPose.x, seatPose.z - 0.04, EYE);
+    camera.position.set(eye.x, eye.y, eye.z);
+    camera.rotation.set(controls.look.pitch, carSmooth.yaw + controls.look.yaw, 0);
+  } else updateCamera(player, smooth, controls.look, dt, vitals.state !== 'alive');
   updateStatus(dt);
   bagUI.render(inventory);
   syncItems(items.state.dropped, home.data.docked);
-  const held = heldItem(inventory);
+  const held = seatIndex() >= 0 ? null : heldItem(inventory);
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
   updateHands(vitals.state === 'alive' ? held : null, dt, player, glow);
   updateScene(now / 1000, dt, camera, home, director.data.flicker);

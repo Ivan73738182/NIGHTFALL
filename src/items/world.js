@@ -84,8 +84,15 @@ export function createItemWorld() {
     return 'ok';
   }
 
+  /** Положить новый предмет в мир (канистры в гараже). */
+  function spawn(kind, pos, yaw = 0) {
+    const entry = { item: create(kind), pos: { ...pos }, yaw };
+    state.dropped.push(entry);
+    return entry;
+  }
+
   return {
-    state, create, loadout, drop, target, pickup,
+    state, create, loadout, drop, target, pickup, spawn,
     reset() {
       state.nextId = 1;
       state.dropped.length = 0;

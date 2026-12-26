@@ -11,7 +11,14 @@ export function createCameraRig(camera, boxes) {
   let phase = 0;
   let bob = 0;
 
-  return function update(player, pos, look, dt, down = false) {
+  /** После выхода из машины: не доворачивать плавно с прежнего угла. */
+  function snap(look) {
+    yaw = look.yaw;
+    pitch = look.pitch;
+    feet = null;
+  }
+
+  function update(player, pos, look, dt, down = false) {
     const k = 1 - Math.exp(-LOOK.smoothing * dt);
     yaw += (look.yaw - yaw) * k;
     pitch += (look.pitch - pitch) * k;
@@ -37,5 +44,8 @@ export function createCameraRig(camera, boxes) {
       pos.z - Math.sin(yaw) * side,
     );
     camera.rotation.set(pitch, yaw, down ? 0.35 : 0);
-  };
+  }
+
+  update.snap = snap;
+  return update;
 }

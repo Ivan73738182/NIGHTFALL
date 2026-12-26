@@ -8,6 +8,7 @@ export const ITEMS = {
   torch: { name: 'Фонарик' },
   medkit: { name: 'Аптечка' },
   wood: { name: 'Полено' },
+  fuel: { name: 'Канистра бензина' },
 };
 
 export const createInventory = () => ({ slots: Array(SIZE).fill(null), held: null });

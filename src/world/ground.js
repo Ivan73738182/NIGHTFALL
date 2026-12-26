@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HOUSE } from './plan/building.js';
 import { createRandom } from './plan/random.js';
-import { distanceToPath, groundHeight, HALF_SIZE } from './plan/terrain.js';
+import { distanceToPath, distanceToRoad, groundHeight, HALF_SIZE } from './plan/terrain.js';
 import { noiseTexture } from './textures.js';
 
 export function createGround() {
@@ -18,7 +18,7 @@ export function createGround() {
     const x = pos.getX(i);
     const z = pos.getZ(i);
     pos.setY(i, groundHeight(x, z));
-    const t = THREE.MathUtils.smoothstep(distanceToPath(x, z), 0.5, 1.6);
+    const t = THREE.MathUtils.smoothstep(Math.min(distanceToPath(x, z), distanceToRoad(x, z) - 0.5), 0.5, 1.6);
     color.copy(path).lerp(soil, t).multiplyScalar(rnd(0.8, 1.15));
     color.toArray(colors, i * 3);
   }

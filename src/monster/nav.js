@@ -27,6 +27,7 @@ export function createNav(boxes, groundAt) {
     }
   };
   for (const b of boxes) {
+    if (b.car) continue; // машина ездит: её учитываем отдельно
     // Всё, что выше колена и ниже головы монстра, — препятствие.
     const ground = groundAt((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2);
     if (b.max.y < ground + 0.15 || b.min.y > ground + MONSTER.height) continue;

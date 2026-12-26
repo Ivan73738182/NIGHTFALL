@@ -11,7 +11,7 @@ const geometry = {
 
 const colors = {
   bark: 0x5a3c24, cut: 0xb98d58, case: 0x9c2b2b, lid: 0xc23b38, white: 0xece9e2,
-  steel: 0x4b535e, rubber: 0x23262c, lens: 0xfff0c0,
+  steel: 0x4b535e, rubber: 0x23262c, lens: 0xfff0c0, jerry: 0x4f6b32,
 };
 
 /** material(color) задаёт вид: освещаемый в мире или свой для рук. */
@@ -34,6 +34,10 @@ export function createItemModel(kind, material) {
     add('box', material(colors.white), 0, 0.185, 0, 0.14, 0.008, 0.045);
     add('box', material(colors.white), 0, 0.186, 0, 0.045, 0.008, 0.14);
     add('box', material(colors.rubber), 0, 0.2, -0.09, 0.12, 0.035, 0.02);
+  } else if (kind === 'fuel') {
+    add('box', material(colors.jerry), 0, 0.19, 0, 0.3, 0.36, 0.16);
+    add('box', material(colors.rubber), -0.04, 0.4, 0, 0.14, 0.04, 0.05);
+    add('box', material(colors.steel), 0.1, 0.4, 0, 0.06, 0.07, 0.06);
   } else {
     // Фонарик лежит и смотрит в -z.
     add('grip', material(colors.rubber), 0, 0.05, 0).rotation.x = Math.PI / 2;

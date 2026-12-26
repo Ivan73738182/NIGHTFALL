@@ -6,6 +6,7 @@ const ICONS = {
   torch: svg('M7 3h10l-1.5 6h-7zM8.5 9h7v12h-7zM12 12v3'),
   medkit: svg('M3 8h18v12H3zM9 8V5h6v3M12 11v6M9 14h6'),
   wood: svg('M5 9h12a3 4 0 010 8H5M5 9a3 4 0 000 8 3 4 0 000-8M5 12v2'),
+  fuel: svg('M6 7h9l3 3v11H6zM9 7V4h5v3M9 12l6 6M15 12l-6 6'),
   bag: svg('M6 8h12l1 12H5zM9 8a3 3 0 016 0M8 13h8'),
 };
 

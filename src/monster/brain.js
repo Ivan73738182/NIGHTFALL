@@ -29,6 +29,12 @@ export function createMonster(world, seed = 5) {
     return next < w.radius && next <= Math.hypot(m.pos.x - w.x, m.pos.z - w.z);
   });
 
+  /** Сквозь машину не ходит: обходить не умеет, останавливается у борта. */
+  const intoCar = (x, z) => (world.carBody?.() ?? []).some(({ pos }) => {
+    const next = Math.hypot(x - pos.x, z - pos.z);
+    return next < 1.1 && next < Math.hypot(m.pos.x - pos.x, m.pos.z - pos.z);
+  });
+
   let path = [];
   let repath = 0;
   let notice = 0;
@@ -112,7 +118,7 @@ export function createMonster(world, seed = 5) {
       const step = Math.min(d, left);
       const x = m.pos.x + (dx / d) * step;
       const z = m.pos.z + (dz / d) * step;
-      if (!nav.isFreeAt(x, z) || intoWard(x, z)) {
+      if (!nav.isFreeAt(x, z) || intoWard(x, z) || intoCar(x, z)) {
         path = [];
         break;
       }
@@ -127,11 +133,16 @@ export function createMonster(world, seed = 5) {
     return path.length === 0;
   }
 
-  const goTo = (point) => { path = nav.findPath(m.pos, point); };
+  /** Путь считается от центра своей клетки: сначала шагаем в него, чтобы не цеплять углы. */
+  const goTo = (point) => {
+    const own = nav.nearestFree(m.pos.x, m.pos.z);
+    path = nav.findPath(m.pos, point);
+    if (own && path.length) path.unshift(own);
+  };
   const distanceTo = (p) => Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
 
   function canReach(target, range) {
-    if (inSafeZone(target.pos.x, target.pos.z) || warded(target.pos.x, target.pos.z)) return false;
+    if (target.shielded || inSafeZone(target.pos.x, target.pos.z) || warded(target.pos.x, target.pos.z)) return false;
     if (distanceTo(target.pos) > range) return false;
     if (Math.abs(target.pos.y - m.pos.y) > 1.6) return false;
     const at = (p, h) => ({ x: p.x, y: p.y + h, z: p.z });
@@ -226,6 +237,9 @@ export function createMonster(world, seed = 5) {
     const s = grace > 0
       ? { seen: false, heard: false, indoors: false, distance: Infinity }
       : sense(m, target, world.boxes, world.lamps?.() ?? false);
+
+    // Насмотрелся в окна: какое-то время происходящее в доме его не занимает.
+    if (s.indoors && bored > 0 && m.state !== 'observe') s.seen = false;
 
     if (target.downed) {
       notice = 0;
@@ -335,7 +349,7 @@ export function createMonster(world, seed = 5) {
     if (spotted) {
       remember(target.pos);
       if (s.indoors) {
-        if (m.state !== 'observe' && bored <= 0) peek(target.pos);
+        if (m.state !== 'observe') peek(target.pos);
       } else if (!warded(target.pos.x, target.pos.z) || !atWard()) {
         const calm = !warded(target.pos.x, target.pos.z);
         hunt();
