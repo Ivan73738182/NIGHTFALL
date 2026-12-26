@@ -5,6 +5,9 @@ import { WEATHER } from './home/config.js';
 import { createTouchControls } from './input/touch.js';
 import { createCameraRig } from './player/camera.js';
 import { createPlayer, stepPlayer } from './player/physics.js';
+import {
+  createVitals, damage, makeNoise, noiseLabel, NOISE, stepVitals, VITALS,
+} from './player/vitals.js';
 import { findInteraction } from './home/interactions.js';
 import { createHome, createInventory } from './home/state.js';
 import { createAmbience } from './audio/ambience.js';
@@ -38,8 +41,9 @@ const monster = createMonster(world);
 const monsterModel = createMonsterModel(scene);
 const monsterPrevious = { ...monster.pos };
 const monsterSmooth = { ...monster.pos };
-const caughtScreen = document.querySelector('#caught');
-let caughtTime = 0;
+let vitals = createVitals();
+const hud = document.querySelector('#hud');
+const downedScreen = document.querySelector('#downed');
 
 function restart() {
   for (const door of world.doors.list) world.doors.set(door.def.id, false);
@@ -51,7 +55,11 @@ function restart() {
   inventory.torch.on = false;
   monster.reset();
   Object.assign(monsterPrevious, monster.pos);
-  caughtScreen.classList.remove('show');
+  controls.stand();
+  vitals = createVitals();
+  home.reset();
+  inventory.torch = createInventory().torch;
+  downedScreen.hidden = true;
 }
 
 // Фонарик: один прожектор на камере, всегда в сцене (без перекомпиляции шейдеров).
@@ -63,7 +71,7 @@ scene.add(camera);
 const torchButton = document.querySelector('#btn-light');
 controls.onLight(() => {
   const torch = inventory.torch;
-  if (torch.docked || torch.charge <= 0 || caughtTime > 0) return;
+  if (torch.docked || torch.charge <= 0 || vitals.state !== 'alive') return;
   torch.on = !torch.on;
 });
 
@@ -71,7 +79,7 @@ controls.onLight(() => {
 const useButton = document.querySelector('#btn-use');
 let focused = null;
 controls.onUse(() => {
-  if (!focused?.run || caughtTime > 0) return;
+  if (!focused?.run || vitals.state !== 'alive') return;
   focused.run();
 });
 
@@ -82,13 +90,15 @@ function doorAction() {
   return {
     text: `${door.open ? 'Закрыть' : 'Открыть'} ${kind === 'slide' ? 'ворота' : 'дверь'}`,
     run: () => {
-      if (world.doors.toggle(id, [player])) ambience.door(world.doors.state()[id]);
+      if (!world.doors.toggle(id, [player])) return;
+      ambience.door(world.doors.state()[id]);
+      makeNoise(vitals, NOISE.door);
     },
   };
 }
 
 function updatePrompt() {
-  focused = caughtTime > 0 ? null
+  focused = vitals.state !== 'alive' ? null
     : findInteraction(home, inventory, player.pos, controls.look.yaw) ?? doorAction();
   useButton.hidden = !focused;
   if (!focused) return;
@@ -103,6 +113,7 @@ let toastTime = 0;
 const MESSAGES = {
   outage: 'Молния! Электричество отключилось на 5 минут',
   restored: 'Электричество вернулось',
+  morning: 'Наступило утро. Ты дожил',
   panelsOn: 'Солнечные панели включены',
   panelsFailed: 'Включение панелей прервано',
 };
@@ -118,13 +129,44 @@ function updateStatus(dt) {
   const hours = String(Math.floor(d.time)).padStart(2, '0');
   const minutes = String(Math.floor((d.time % 1) * 6) * 10).padStart(2, '0');
   const torch = inventory.torch;
-  const text = `${hours}:${minutes} · ${WEATHER[d.weather].name} · Аккумулятор ${Math.floor(d.battery)}%` +
-    ` · Дрова ${inventory.wood} · Фонарик ${torch.docked ? 'на зарядке' : `${Math.floor(torch.charge)}%`}`;
+  const cycle = home.isNight() ? `Ночь ${d.night}` : `День ${d.night}`;
+  const text = `${cycle} · ${hours}:${minutes} · ${WEATHER[d.weather].name}` +
+    ` · Аккумулятор ${Math.floor(d.battery)}% · Дрова ${inventory.wood}`;
   if (statusBar.textContent !== text) statusBar.textContent = text;
   torchButton.disabled = torch.docked || torch.charge <= 0;
   torchButton.classList.toggle('on', torch.on);
   torchLight.intensity = torch.on && !torch.docked ? 30 * Math.min(1, 0.35 + torch.charge / 30) : 0;
   if ((toastTime -= dt) <= 0) toast.classList.remove('show');
+  updateVitals();
+}
+
+const bars = ['health', 'stamina', 'torch'].map((n) => document.querySelector(`#bar-${n}`));
+const noiseText = document.querySelector('#noise');
+const downedTitle = document.querySelector('#downed-title');
+const downedTime = document.querySelector('#downed-time');
+const restartButton = document.querySelector('#btn-restart');
+restartButton.addEventListener('click', restart);
+
+function updateVitals() {
+  [vitals.health, vitals.stamina, inventory.torch.charge].forEach((value, i) => {
+    bars[i].style.transform = `scaleX(${value / 100})`;
+  });
+  bars[1].classList.toggle('empty', vitals.exhausted);
+  const label = noiseLabel(vitals.noise);
+  if (noiseText.textContent !== label) {
+    noiseText.textContent = label;
+    noiseText.dataset.level = ['Тихо', 'Шумно', 'Очень шумно'].indexOf(label);
+  }
+  hud.classList.toggle('hurt', vitals.safe > VITALS.safeAfterHit - 0.6);
+
+  downedScreen.hidden = vitals.state === 'alive';
+  if (vitals.state === 'alive') return;
+  const dead = vitals.state === 'dead';
+  downedTitle.textContent = dead ? 'ТЫ НЕ ДОЖИЛ ДО УТРА' : 'ТЫ УПАЛ';
+  const left = Math.ceil(vitals.downLeft);
+  downedTime.textContent = dead ? `Ночь ${home.data.night}`
+    : `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+  restartButton.hidden = !dead;
 }
 
 function resize() {
@@ -154,17 +196,16 @@ renderer.setAnimationLoop((now) => {
         ambience.thunder();
       } else say(MESSAGES[event]);
     }
-    if (caughtTime > 0) {
-      // Пойман: управление замирает, затем всё начинается заново.
-      caughtTime -= TICK;
-      if (caughtTime <= 0) restart();
-    } else {
-      world.doors.update(TICK, [player]);
-      stepPlayer(player, command, TICK, world.boxes, world.groundAt);
-      if (monster.update(player, TICK) === 'hit') {
-        caughtTime = 2.2;
-        caughtScreen.classList.add('show');
-      }
+    world.doors.update(TICK, [player]);
+    const allowed = stepVitals(vitals, command, player, TICK);
+    stepPlayer(player, allowed, TICK, world.boxes, world.groundAt);
+    const target = {
+      pos: player.pos, vel: player.vel, crouching: player.crouching,
+      noise: vitals.noise, downed: vitals.state !== 'alive',
+    };
+    if (monster.update(target, TICK) === 'hit' && damage(vitals) && vitals.state === 'downed') {
+      inventory.torch.on = false;
+      controls.stand();
     }
     accumulator -= TICK;
   }
@@ -175,7 +216,7 @@ renderer.setAnimationLoop((now) => {
   }
   monsterModel.update(monster, monsterSmooth, dt);
   updatePrompt();
-  updateCamera(player, smooth, controls.look, dt);
+  updateCamera(player, smooth, controls.look, dt, vitals.state !== 'alive');
   updateStatus(dt);
   updateScene(now / 1000, dt, camera, home);
   ambience.update(dt, camera.position, home);

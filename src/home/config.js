@@ -1,8 +1,9 @@
 export const HOME = {
-  hourSeconds: 40,     // один игровой час
+  hourSeconds: 60,     // один игровой час: сутки — 24 минуты
   startHour: 9,
   dawn: 6,
   dusk: 20,
+  nightStart: 21,      // с этого часа HUD считает ночь
   startBattery: 40,
   activationTime: 5,
   chargeRate: 0.35,    // % в секунду при ясном небе

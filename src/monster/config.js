@@ -22,6 +22,7 @@ export const MONSTER = {
   attackHitRange: 2.1,
   attackHitAt: 0.62,
   attackTime: 1.4,
+  recoverTime: 2.5,
   spawnGrace: 6,
 };
 

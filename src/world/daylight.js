@@ -1,5 +1,6 @@
 // Небо, солнце/луна и туман по времени суток и погоде.
 import * as THREE from 'three';
+import { orbit } from './sky.js';
 
 const NIGHT = new THREE.Color(0x0b111c);
 const DAY = new THREE.Color(0x8fa6b4);
@@ -9,7 +10,9 @@ const SKY_NIGHT = new THREE.Color(0x8aa2d6);
 const SKY_DAY = new THREE.Color(0xf2efe4);
 const DIM = { clear: 1, cloudy: 0.75, rain: 0.6, storm: 0.42 };
 
-export function createDaylight(scene, hemi, sun) {
+export function createDaylight(scene, hemi, sun, renderer) {
+  const direction = new THREE.Vector3();
+  let shadowIn = 0;
   const sky = new THREE.Color();
   let flash = 0;
   let dim = 1;
@@ -33,6 +36,14 @@ export function createDaylight(scene, hemi, sun) {
       hemi.intensity = THREE.MathUtils.lerp(3.2, 2.6, up) * THREE.MathUtils.lerp(1, dim, up * 0.6) + bolt * 6;
       sun.color.setHex(0xa9c1ff).lerp(SKY_DAY, up);
       sun.intensity = THREE.MathUtils.lerp(2.6, 2.4, up) * dim;
+      // Тени пересчитываем редко: солнце движется медленно.
+      if ((shadowIn -= dt) <= 0) {
+        shadowIn = 6;
+        orbit(hour, direction);
+        direction.y = Math.max(direction.y, 0.35);
+        sun.position.copy(direction).multiplyScalar(45);
+        renderer.shadowMap.needsUpdate = true;
+      }
     },
   };
 }

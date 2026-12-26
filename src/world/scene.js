@@ -9,6 +9,7 @@ import { createGround } from './ground.js';
 import { createLighting } from './lighting.js';
 import { createMaterials } from './materials.js';
 import { createProps } from './props.js';
+import { createSky } from './sky.js';
 import { createRain } from './weather.js';
 
 export function createScene(world, renderer) {
@@ -20,7 +21,9 @@ export function createScene(world, renderer) {
   scene.add(createGround(), forest.object, createBuilding(materials), createProps(materials));
   const lighting = createLighting(scene, renderer);
   const updateFog = createFog(scene);
-  const daylight = createDaylight(scene, lighting.hemi, lighting.sun);
+  const daylight = createDaylight(scene, lighting.hemi, lighting.sun, renderer);
+  const sky = createSky();
+  scene.add(sky.object);
   const fire = createFire();
   const rain = createRain();
   scene.add(fire.object, rain.object);
@@ -34,6 +37,7 @@ export function createScene(world, renderer) {
       doorViews.update();
       updateFog(t, camera);
       daylight.update(dt, home.data.time, home.data.weather);
+      sky.update(dt, home.data.time, home.data.weather, camera, scene.background);
       lighting.setPower(on);
       materials.lamp.color.setHex(on ? 0xffd9a0 : 0x3a3630);
       materials.green.color.setHex(on ? 0x3ddc7a : 0x4a1414);

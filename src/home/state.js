@@ -5,12 +5,14 @@ import { HOME, SPOTS, WEATHER } from './config.js';
 
 export function createHome(seed = 2024) {
   const rnd = createRandom(seed);
-  const data = {
+  const fresh = () => ({
+    night: 1,
     time: HOME.startHour, weather: 'clear', weatherLeft: 150,
     battery: HOME.startBattery, panels: false, activating: 0,
     outage: 0, strikeIn: null,
     fuel: 0, woodbox: HOME.boxLogs,
-  };
+  });
+  const data = fresh();
   let thunderIn = 6;
 
   const isDay = () => data.time >= HOME.dawn && data.time < HOME.dusk;
@@ -47,7 +49,13 @@ export function createHome(seed = 2024) {
   /** torches — фонарики всех игроков. Возвращает список событий. */
   function update(dt, torches = []) {
     const events = [];
+    const before = data.time;
     data.time = (data.time + dt / HOME.hourSeconds) % 24;
+    // Утром начинается следующий цикл.
+    if (before < HOME.dawn && data.time >= HOME.dawn) {
+      data.night += 1;
+      events.push('morning');
+    }
     if ((data.weatherLeft -= dt) <= 0) nextWeather();
     if (data.strikeIn !== null && (data.strikeIn -= dt) <= 0) {
       blackout();
@@ -93,7 +101,11 @@ export function createHome(seed = 2024) {
   }
 
   return {
-    data, update, isDay, powered, sunlight, panelBlock, setWeather, blackout,
+    data, update, isDay,
+    reset() {
+      Object.assign(data, fresh());
+    },
+    isNight: () => data.time >= HOME.nightStart || data.time < HOME.dawn, powered, sunlight, panelBlock, setWeather, blackout,
     burning: () => data.fuel > 0,
     /** Зоны, куда монстр не может ступить. */
     wards: () => (data.fuel > 0 ? [{ ...SPOTS.fireplace, radius: HOME.wardRadius }] : []),

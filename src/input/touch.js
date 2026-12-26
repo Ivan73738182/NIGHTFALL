@@ -97,11 +97,13 @@ export function createTouchControls(root) {
     bindLook(
       button,
       () => {
-        held[name] = true;
+        // Присед переключается нажатием, остальное — пока держишь.
+        held[name] = name === 'crouch' ? !held.crouch : true;
         if (name === 'jump') jumpQueued = true;
-        button.classList.add('pressed');
+        button.classList.toggle('pressed', held[name]);
       },
       () => {
+        if (name === 'crouch') return;
         held[name] = false;
         button.classList.remove('pressed');
       },
@@ -120,6 +122,10 @@ export function createTouchControls(root) {
 
   return {
     look,
+    stand() {
+      held.crouch = false;
+      $('#btn-crouch').classList.remove('pressed');
+    },
     onLight(handler) {
       onLight = handler;
     },

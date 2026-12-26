@@ -12,6 +12,8 @@ export function createMonster(world, seed = 5) {
   const rnd = createRandom(seed);
   const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'idle', time: 0 };
   const warded = (x, z) => (world.wards?.() ?? []).some((w) => Math.hypot(x - w.x, z - w.z) < w.radius);
+  let recover = 0;
+  let landed = false;
   let path, repath, notice, unseen, grace, lastKnown, searchLeft, struck;
 
   function setState(state) {
@@ -31,6 +33,8 @@ export function createMonster(world, seed = 5) {
     grace = MONSTER.spawnGrace;
     lastKnown = null;
     struck = false;
+    recover = 0;
+    landed = false;
     setState('idle');
   };
 
@@ -98,13 +102,33 @@ export function createMonster(world, seed = 5) {
     const s = grace > 0 ? { seen: false, heard: false, distance: Infinity } : sense(m, target, world.boxes);
     m.speed = 0;
 
+    // Упавшего не преследует — уходит, и его можно будет поднять.
+    if (target.downed) {
+      notice = 0;
+      if (m.state === 'chase') setState('idle');
+    }
+
+    // После удачного удара замирает: у игрока есть шанс убежать.
+    if (recover > 0 && m.state !== 'attack') {
+      recover -= dt;
+      turnTo(target.pos.x, target.pos.z, dt);
+      return event;
+    }
+
     if (m.state === 'attack') {
       turnTo(target.pos.x, target.pos.z, dt);
       if (!struck && m.time >= MONSTER.attackHitAt) {
         struck = true;
-        if (canReach(target, MONSTER.attackHitRange)) event = 'hit';
+        if (!target.downed && canReach(target, MONSTER.attackHitRange)) {
+          event = 'hit';
+          landed = true;
+        }
       }
-      if (m.time >= MONSTER.attackTime) setState('chase');
+      if (m.time >= MONSTER.attackTime) {
+        setState('chase');
+        if (landed) recover = MONSTER.recoverTime;
+        landed = false;
+      }
       return event;
     }
 

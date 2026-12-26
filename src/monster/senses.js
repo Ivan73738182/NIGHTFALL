@@ -28,14 +28,17 @@ export function lineOfSight(a, b, boxes) {
 
 export function sense(monster, target, boxes) {
   const result = { seen: false, heard: false, distance: Infinity };
-  if (inSafeZone(target.pos.x, target.pos.z)) return result; // дом — укрытие
+  // Дом — укрытие; лежачего монстр оставляет.
+  if (target.downed || inSafeZone(target.pos.x, target.pos.z)) return result;
   const dx = target.pos.x - monster.pos.x;
   const dz = target.pos.z - monster.pos.z;
   const distance = Math.hypot(dx, dz);
   result.distance = distance;
 
   const speed = Math.hypot(target.vel.x, target.vel.z);
-  if (!target.crouching) {
+  if (target.noise !== undefined) {
+    result.heard = distance < target.noise;
+  } else if (!target.crouching) {
     result.heard = (speed > PLAYER.walkSpeed + 0.5 && distance < MONSTER.hearRun) ||
       (speed > 1 && distance < MONSTER.hearWalk);
   }
