@@ -1,6 +1,7 @@
 // Загрузка GLB и переключение анимаций.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CLIP_SPEED } from './config.js';
 
 export function createMonsterModel(scene) {
@@ -17,6 +18,8 @@ export function createMonsterModel(scene) {
   root.add(shadow);
 
   let mixer = null;
+  let ghost = null; // тёмная копия для силуэта между деревьями
+  let ghostMixer = null;
   let current = null;
   let attackTime = 0;
   const actions = {};
@@ -31,6 +34,19 @@ export function createMonsterModel(scene) {
       material.emissiveMap = material.map;
       material.emissiveIntensity = 0.12; // чуть различим в темноте
     });
+    // Копия делит геометрию с оригиналом, свой только чёрный материал.
+    ghost = clone(gltf.scene);
+    const black = new THREE.MeshBasicMaterial({ color: 0x010203 });
+    ghost.traverse((node) => {
+      if (!node.isMesh) return;
+      node.material = black;
+      node.frustumCulled = false;
+    });
+    ghost.visible = false;
+    scene.add(ghost);
+    const idle = gltf.animations.find((c) => c.name === 'Idle');
+    ghostMixer = new THREE.AnimationMixer(ghost);
+    ghostMixer.clipAction(idle).play();
     root.add(gltf.scene);
     mixer = new THREE.AnimationMixer(gltf.scene);
     for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
@@ -46,11 +62,22 @@ export function createMonsterModel(scene) {
   }
 
   return {
+    /** spot — где стоит силуэт (или null), смотрит на игрока. */
+    silhouette(spot, y, player, dt) {
+      if (!ghost) return;
+      ghost.visible = Boolean(spot);
+      if (!spot) return;
+      ghost.position.set(spot.x, y, spot.z);
+      ghost.rotation.y = Math.atan2(player.x - spot.x, player.z - spot.z);
+      ghostMixer.update(dt);
+    },
     /** Состояние мозга → клип. Темп шага подстраиваем под реальную скорость. */
     update(monster, pos, dt) {
       root.position.set(pos.x, pos.y, pos.z);
       root.rotation.y = monster.yaw;
       if (!mixer) return;
+      root.visible = monster.state !== 'away';
+      if (!root.visible) return;
       let name = 'Idle';
       if (monster.state === 'attack') name = 'Attack';
       else if (monster.speed > 1.6) name = 'Run';

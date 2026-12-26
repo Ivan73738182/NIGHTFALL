@@ -12,6 +12,7 @@ export function createAmbience() {
   let rain;
   let rainFilter;
   let noiseBuffer;
+  let hushed = 0;
 
   function start() {
     if (ctx) {
@@ -115,7 +116,26 @@ export function createAmbience() {
 
   let indoors = false;
 
+  /** Удар кулаком по дереву. */
+  function thump(at, volume, frequency = 130) {
+    tone({ from: frequency, to: frequency * 0.45, at, length: 0.16, volume });
+    burst({ at, length: 0.09, volume: volume * 0.7, frequency: 700 });
+  }
+
   return {
+    /** Странные звуки из точки at; чем дальше, тем тише. */
+    scare(type, at, listener) {
+      if (type === 'hush') hushed = 6;
+      if (!ctx || ctx.state !== 'running' || !at) return;
+      const distance = Math.hypot(at.x - listener.x, at.y - listener.y, at.z - listener.z);
+      const volume = Math.max(0.12, Math.min(0.9, 4 / (distance + 2)));
+      if (type === 'knock') for (const t of [0, 0.55, 1.1]) thump(t, volume);
+      if (type === 'basement') for (const t of [0, 0.8, 1.15]) thump(t, volume * 0.8, 70);
+      if (type === 'steps') {
+        for (let i = 0; i < 6; i++) thump(i * 0.62, volume * (i % 2 ? 0.45 : 0.6), 90);
+        tone({ type: 'sawtooth', from: 80, to: 120, at: 1.4, length: 0.8, volume: volume * 0.15, filter: 600 });
+      }
+    },
     thunder() {
       if (!ctx || ctx.state !== 'running') return;
       const cutoff = indoors ? 220 : 600;
@@ -144,13 +164,14 @@ export function createAmbience() {
         burst({ length: 0.03 + Math.random() * 0.05, volume: 0.25 * near * Math.random(), frequency: 1800, type: 'highpass' });
         burst({ length: 0.3, volume: 0.12 * near, frequency: 260 });
       }
-      wind.gain.setTargetAtTime(indoors ? 0.12 : 0.32, ctx.currentTime, 0.4);
+      hushed = Math.max(0, hushed - dt);
+      wind.gain.setTargetAtTime(hushed > 0 ? 0 : indoors ? 0.12 : 0.32, ctx.currentTime, hushed > 0 ? 0.15 : 0.4);
 
-      if ((cricketIn -= dt) <= 0) {
+      if (hushed <= 0 && (cricketIn -= dt) <= 0) {
         cricketIn = 1.5 + Math.random() * 3;
         if (!indoors && !home.isDay() && !wet) for (let i = 0; i < 4; i++) tone({ from: 4300, at: i * 0.07, length: 0.05, volume: 0.018 });
       }
-      if (!home.isDay() && (owlIn -= dt) <= 0) {
+      if (hushed <= 0 && !home.isDay() && (owlIn -= dt) <= 0) {
         owlIn = 18 + Math.random() * 25;
         tone({ from: 420, to: 370, length: 0.45, volume: 0.07 });
         tone({ from: 400, to: 330, at: 0.65, length: 0.8, volume: 0.07 });

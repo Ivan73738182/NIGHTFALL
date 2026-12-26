@@ -173,6 +173,7 @@ test('у границы огня монстр останавливается и 
   for (let i = 0; i < 12 / TICK; i++) m.update({ ...target, noise: 14 }, TICK);
   assert.ok(Math.hypot(m.pos.x, m.pos.z) < 5, 'подошёл к границе');
   assert.equal(m.speed, 0);
+  assert.equal(m.state, 'observe');
   assert.ok(Math.cos(m.yaw - Math.PI) > 0.98, 'смотрит на игрока');
 });
 

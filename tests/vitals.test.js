@@ -79,5 +79,5 @@ test('после удара монстр замирает, лежачего не
   assert.ok(hits.length >= 2 && hits[1] - hits[0] >= 3.5, hits.join());
   target.downed = true;
   for (let i = 0; i < 5 / TICK; i++) assert.notEqual(m.update(target, TICK), 'hit');
-  assert.ok(!['chase', 'attack'].includes(m.state), m.state);
+  assert.ok(!['hunt', 'attack'].includes(m.state), m.state);
 });

@@ -10,6 +10,8 @@ import {
 } from './player/vitals.js';
 import { findInteraction } from './home/interactions.js';
 import { createHome } from './home/state.js';
+import { createDirector } from './events/director.js';
+import { createPrintsView } from './events/views.js';
 import { heldItem, indexOfKind, ITEMS, moveItem, selectSlot, toggleTorch } from './items/inventory.js';
 import { createItemViews } from './items/views.js';
 import { createItemWorld } from './items/world.js';
@@ -17,6 +19,8 @@ import { createHands } from './player/hands.js';
 import { createInventoryUI } from './ui/inventory.js';
 import { createAmbience } from './audio/ambience.js';
 import { createMonster } from './monster/brain.js';
+import { createNav, inSafeZone } from './monster/nav.js';
+import { lineOfSight } from './monster/senses.js';
 import { createMonsterModel } from './monster/model.js';
 import { createWorld } from './world/collision.js';
 import { createScene } from './world/scene.js';
@@ -31,6 +35,10 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 const world = createWorld();
 const home = createHome();
 world.wards = home.wards;
+world.hour = () => home.data.time;
+world.lamps = home.powered;
+const director = createDirector();
+world.quietNight = () => director.data.quietNight;
 const items = createItemWorld();
 let inventory = items.loadout();
 const { scene, update: updateScene, flash } = createScene(world, renderer);
@@ -44,6 +52,7 @@ const previous = { ...player.pos };
 const smooth = { ...player.pos };
 
 const monster = createMonster(world);
+const nav = createNav(world.boxes, world.groundAt);
 const monsterModel = createMonsterModel(scene);
 const monsterPrevious = { ...monster.pos };
 const monsterSmooth = { ...monster.pos };
@@ -57,11 +66,12 @@ function restart() {
   Object.assign(previous, player.pos);
   controls.look.yaw = Math.PI / 2;
   controls.look.pitch = 0;
-  monster.reset();
-  Object.assign(monsterPrevious, monster.pos);
   controls.stand();
   vitals = createVitals();
   home.reset();
+  director.reset();
+  monster.reset();
+  Object.assign(monsterPrevious, monster.pos);
   items.reset();
   inventory = items.loadout();
   bagUI.close();
@@ -76,6 +86,7 @@ camera.add(torchLight, torchLight.target);
 scene.add(camera);
 const updateHands = createHands(camera);
 const syncItems = createItemViews(scene);
+const syncPrints = createPrintsView(scene, world.groundAt);
 const torchButton = document.querySelector('#btn-light');
 controls.onLight(() => {
   if (vitals.state !== 'alive') return;
@@ -111,6 +122,8 @@ function doorAction() {
       if (!world.doors.toggle(id, [player])) return;
       ambience.door(world.doors.state()[id]);
       makeNoise(vitals, NOISE.door);
+      const { axis, at, fixed, y } = door.def;
+      monster.hear(axis === 'x' ? { x: at, y, z: fixed } : { x: fixed, y, z: at });
     },
   };
 }
@@ -151,6 +164,8 @@ const MESSAGES = {
   lowBattery: 'Аккумулятор почти сел',
   batteryEmpty: 'Аккумулятор пуст: лампы погасли',
   fireOut: 'Камин погас — защиты больше нет',
+  enraged: 'Не надо было идти за ним…',
+  prints: 'Возле дома чьи-то следы…',
 };
 
 function say(text) {
@@ -169,6 +184,26 @@ function batteryText(d) {
 }
 
 const warmthOverlay = document.querySelector('#warmth');
+
+function updateEvents(dt) {
+  const ctx = {
+    hour: home.data.time,
+    night: home.data.night,
+    pos: player.pos,
+    yaw: controls.look.yaw,
+    indoors: inSafeZone(player.pos.x, player.pos.z),
+    powered: home.powered(),
+    monster: monster.state === 'away' ? null : monster.pos,
+    isFreeAt: nav.isFreeAt,
+    canSee: (x, z) => lineOfSight(
+      { x: player.pos.x, y: player.pos.y + 1.6, z: player.pos.z },
+      { x, y: world.groundAt(x, z) + 1.8, z }, world.boxes),
+  };
+  for (const event of director.update(dt, ctx)) {
+    if (event.type === 'prints') say(MESSAGES.prints);
+    else ambience.scare(event.type, event.at, camera.position);
+  }
+}
 
 function updateStatus(dt) {
   warmthOverlay.style.opacity = home.warmth(player.pos).toFixed(2);
@@ -254,8 +289,15 @@ renderer.setAnimationLoop((now) => {
     const target = {
       pos: player.pos, vel: player.vel, crouching: player.crouching,
       noise: vitals.noise, downed: vitals.state !== 'alive',
+      light: Boolean(heldItem(inventory)?.on),
     };
-    if (monster.update(target, TICK) === 'hit' && damage(vitals) && vitals.state === 'downed') {
+    const action = monster.update(target, TICK);
+    if (action === 'enraged') say(MESSAGES.enraged);
+    if (action === 'appeared') Object.assign(monsterPrevious, monster.pos);
+    updateEvents(TICK);
+    // Разозлённый после рассвета валит с одного удара.
+    const power = monster.enraged ? VITALS.maxHealth : VITALS.hitDamage;
+    if (action === 'hit' && damage(vitals, power) && vitals.state === 'downed') {
       inventory.held = null;
       for (const item of inventory.slots) if (item?.kind === 'torch') item.on = false;
       bagUI.close();
@@ -269,6 +311,9 @@ renderer.setAnimationLoop((now) => {
     monsterSmooth[axis] = monsterPrevious[axis] + (monster.pos[axis] - monsterPrevious[axis]) * a;
   }
   monsterModel.update(monster, monsterSmooth, dt);
+  const spot = director.data.silhouette;
+  monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, player.pos, dt);
+  syncPrints(director.data.prints);
   updatePrompt();
   updateCamera(player, smooth, controls.look, dt, vitals.state !== 'alive');
   updateStatus(dt);
@@ -277,7 +322,7 @@ renderer.setAnimationLoop((now) => {
   const held = heldItem(inventory);
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
   updateHands(vitals.state === 'alive' ? held : null, dt, player, glow);
-  updateScene(now / 1000, dt, camera, home);
+  updateScene(now / 1000, dt, camera, home, director.data.flicker);
   ambience.update(dt, camera.position, home);
   renderer.render(scene, camera);
 });

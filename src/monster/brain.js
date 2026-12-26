@@ -1,16 +1,26 @@
-// Поведение: idle → wander → chase → attack, потеряв цель — search.
+// Поведение монстра. Неуязвим: у него просто нет здоровья.
+// patrol → investigate → observe → search → hunt → lost → patrol; attack — удар;
+// return — утром уходит в лес, away — днём его нет.
+// Монстр знает о игроке только то, что увидел или услышал (lastKnown).
 import { createRandom } from '../world/plan/random.js';
 import { HALF_SIZE } from '../world/plan/terrain.js';
-import { MONSTER } from './config.js';
+import { CIRCUIT, LAIR, MONSTER, WINDOWS } from './config.js';
 import { createNav, inSafeZone } from './nav.js';
-import { lineOfSight, sense } from './senses.js';
+import { hears, lineOfSight, sense } from './senses.js';
 
-export const MONSTER_SPAWN = { x: 22, z: -24 };
+export const MONSTER_SPAWN = LAIR;
 
 export function createMonster(world, seed = 5) {
   const nav = createNav(world.boxes, world.groundAt);
   const rnd = createRandom(seed);
-  const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'idle', time: 0 };
+  const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'patrol', time: 0, enraged: false };
+
+  // Без часов и без условий (в тестах) монстр всегда активен.
+  const isActive = () => {
+    const hour = world.hour?.();
+    return hour === undefined || hour >= MONSTER.activeFrom || hour < MONSTER.activeTo;
+  };
+  const shouldAppear = () => isActive() && !world.quietNight?.();
   const wards = () => world.wards?.() ?? [];
   const warded = (x, z) => wards().some((w) => Math.hypot(x - w.x, z - w.z) < w.radius);
   /** Шаг запрещён, только если ведёт вглубь зоны: выйти из неё всегда можно. */
@@ -19,28 +29,22 @@ export function createMonster(world, seed = 5) {
     return next < w.radius && next <= Math.hypot(m.pos.x - w.x, m.pos.z - w.z);
   });
 
-  /** Огонь разгорелся, когда монстр был рядом: пятится наружу. */
-  function retreat(dt) {
-    const ward = wards().find((w) => Math.hypot(m.pos.x - w.x, m.pos.z - w.z) < w.radius);
-    if (!ward) return false;
-    const away = Math.atan2(m.pos.x - ward.x, m.pos.z - ward.z);
-    for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
-      const x = m.pos.x + Math.sin(away + turn) * MONSTER.searchSpeed * dt;
-      const z = m.pos.z + Math.cos(away + turn) * MONSTER.searchSpeed * dt;
-      if (!nav.isFreeAt(x, z) || intoWard(x, z)) continue;
-      m.pos.x = x;
-      m.pos.z = z;
-      m.pos.y = world.groundAt(x, z);
-      m.speed = MONSTER.searchSpeed;
-      break;
-    }
-    turnTo(ward.x, ward.z, dt);
-    path = [];
-    return true;
-  }
+  let path = [];
+  let repath = 0;
+  let notice = 0;
+  let unseen = 0;
+  let grace = 0;
+  let lastKnown = null;
+  let sound = null;       // громкий звук со стороны (дверь и т.п.)
+  let watch = null;       // окно, у которого стоит
+  let watched = 0;
+  let idle = 0;
+  let provoke = 0;
+  let circuit = 0;
+  let bored = 0;          // насмотрелся в окна
   let recover = 0;
   let landed = false;
-  let path, repath, notice, unseen, grace, lastKnown, searchLeft, struck;
+  let struck = false;
 
   function setState(state) {
     m.state = state;
@@ -49,19 +53,27 @@ export function createMonster(world, seed = 5) {
     repath = 0;
   }
 
-  m.reset = () => {
-    const spot = nav.nearestFree(MONSTER_SPAWN.x, MONSTER_SPAWN.z);
+  function place(point) {
+    const spot = nav.nearestFree(point.x, point.z);
     Object.assign(m.pos, { x: spot.x, z: spot.z, y: world.groundAt(spot.x, spot.z) });
+  }
+
+  m.reset = () => {
+    place(LAIR);
     m.yaw = 0;
     m.speed = 0;
-    notice = 0;
-    unseen = 0;
+    m.enraged = false;
+    notice = unseen = provoke = recover = watched = bored = 0;
     grace = MONSTER.spawnGrace;
-    lastKnown = null;
-    struck = false;
-    recover = 0;
-    landed = false;
-    setState('idle');
+    lastKnown = sound = watch = null;
+    landed = struck = false;
+    idle = MONSTER.spawnGrace + 1;
+    setState(shouldAppear() ? 'patrol' : 'away');
+  };
+
+  /** Звук в точке: дверь, шум вещей. Дойдёт ли — решают расстояние и стены. */
+  m.hear = (point, radius = MONSTER.doorHear) => {
+    if (m.state !== 'away' && hears(m.pos, point, radius, world.boxes)) sound = { x: point.x, y: point.y, z: point.z };
   };
 
   function randomPoint(cx, cz, radius) {
@@ -72,6 +84,11 @@ export function createMonster(world, seed = 5) {
     }
     return nav.nearestFree(cx, cz);
   }
+
+  /** Место перед окном снаружи. */
+  const windowSpot = (w) => nav.nearestFree(w.x + w.nx * 1.1, w.z + w.nz * 1.1);
+  const nearestWindow = (p) => WINDOWS.reduce((a, b) =>
+    (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(a.x - p.x, a.z - p.z) ? b : a));
 
   function turnTo(x, z, dt) {
     let d = Math.atan2(x - m.pos.x, z - m.pos.z) - m.yaw;
@@ -111,27 +128,108 @@ export function createMonster(world, seed = 5) {
   }
 
   const goTo = (point) => { path = nav.findPath(m.pos, point); };
+  const distanceTo = (p) => Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
 
   function canReach(target, range) {
     if (inSafeZone(target.pos.x, target.pos.z) || warded(target.pos.x, target.pos.z)) return false;
-    if (Math.hypot(target.pos.x - m.pos.x, target.pos.z - m.pos.z) > range) return false;
+    if (distanceTo(target.pos) > range) return false;
     if (Math.abs(target.pos.y - m.pos.y) > 1.6) return false;
     const at = (p, h) => ({ x: p.x, y: p.y + h, z: p.z });
     return lineOfSight(at(m.pos, 1.2), at(target.pos, 0.8), world.boxes);
   }
 
-  /** Один тик. target: { pos, vel, crouching }. Возвращает 'alert' | 'hit' | null. */
+  /** Огонь разгорелся, когда монстр был рядом: пятится наружу. */
+  function retreat(dt) {
+    const ward = wards().find((w) => Math.hypot(m.pos.x - w.x, m.pos.z - w.z) < w.radius);
+    if (!ward) return false;
+    const away = Math.atan2(m.pos.x - ward.x, m.pos.z - ward.z);
+    for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
+      const x = m.pos.x + Math.sin(away + turn) * MONSTER.searchSpeed * dt;
+      const z = m.pos.z + Math.cos(away + turn) * MONSTER.searchSpeed * dt;
+      if (!nav.isFreeAt(x, z) || intoWard(x, z)) continue;
+      m.pos.x = x;
+      m.pos.z = z;
+      m.pos.y = world.groundAt(x, z);
+      m.speed = MONSTER.searchSpeed;
+      break;
+    }
+    turnTo(ward.x, ward.z, dt);
+    path = [];
+    return true;
+  }
+
+  /** Уже стоит у самой границы огня — дальше не пройти. */
+  const atWard = () => wards().some((w) => Math.hypot(m.pos.x - w.x, m.pos.z - w.z) < w.radius + 0.8);
+
+  const remember = (p) => { lastKnown = { x: p.x, y: p.y ?? 0, z: p.z }; };
+
+  function hunt() {
+    setState('hunt');
+    unseen = 0;
+  }
+
+  /** Встать у окна и смотреть внутрь. */
+  function peek(point) {
+    watch = nearestWindow(point);
+    setState('observe');
+    watched = 0;
+    goTo(windowSpot(watch));
+  }
+
+  /** Пошёл на звук. Источник в доме — подходит к ближайшему окну. */
+  function investigate(point) {
+    remember(point);
+    watch = inSafeZone(point.x, point.z) ? nearestWindow(point) : null;
+    setState('investigate');
+    goTo(watch ? windowSpot(watch) : lastKnown);
+  }
+
+  function choosePatrol() {
+    const roll = rnd();
+    watch = null;
+    const windows = world.lamps?.() ? 0.45 : 0.25; // свет в окнах манит
+    if (roll < windows) {
+      watch = WINDOWS[Math.floor(rnd() * WINDOWS.length)];
+      goTo(windowSpot(watch));
+    } else if (roll < windows + 0.25) {
+      // Обход дома: следующая точка по кругу.
+      circuit = (circuit + 1) % CIRCUIT.length;
+      goTo(CIRCUIT[circuit]);
+    } else goTo(randomPoint(0, 0, HALF_SIZE - 3));
+  }
+
+  /** Один тик. Возвращает 'alert' | 'hit' | 'enraged' | 'appeared' | 'vanished' | null. */
   m.update = (target, dt) => {
     let event = null;
     m.time += dt;
-    grace = Math.max(0, grace - dt);
-    const s = grace > 0 ? { seen: false, heard: false, distance: Infinity } : sense(m, target, world.boxes);
     m.speed = 0;
 
-    // Упавшего не преследует — уходит, и его можно будет поднять.
+    if (m.state === 'away') {
+      sound = null;
+      if (!shouldAppear()) return null;
+      place(LAIR);
+      grace = MONSTER.spawnGrace;
+      notice = 0;
+      idle = MONSTER.spawnGrace + 1;
+      setState('patrol');
+      return 'appeared';
+    }
+    grace = Math.max(0, grace - dt);
+    bored = Math.max(0, bored - dt);
+
+    // Утро: уходит в лес (если его не разозлили).
+    if (!isActive() && !m.enraged && m.state !== 'return' && m.state !== 'attack') {
+      setState('return');
+      provoke = notice = 0;
+    }
+
+    const s = grace > 0
+      ? { seen: false, heard: false, indoors: false, distance: Infinity }
+      : sense(m, target, world.boxes, world.lamps?.() ?? false);
+
     if (target.downed) {
       notice = 0;
-      if (m.state === 'chase') setState('idle');
+      if (m.state === 'hunt') setState('patrol');
     }
 
     if (retreat(dt)) return event;
@@ -153,68 +251,167 @@ export function createMonster(world, seed = 5) {
         }
       }
       if (m.time >= MONSTER.attackTime) {
-        setState('chase');
+        hunt();
         if (landed) recover = MONSTER.recoverTime;
         landed = false;
       }
       return event;
     }
 
-    if (s.seen) notice += dt * Math.max(1, 8 / Math.max(s.distance, 1));
-    else notice = Math.max(0, notice - dt);
-
-    if (m.state !== 'chase' && notice >= MONSTER.noticeTime) {
-      setState('chase');
-      unseen = 0;
-      lastKnown = { x: target.pos.x, z: target.pos.z };
-      event = 'alert';
-    } else if (m.state !== 'chase' && s.heard) {
-      // Услышал — идёт проверить, откуда звук.
-      lastKnown = { x: target.pos.x, z: target.pos.z };
-      if (m.state !== 'search') setState('search');
-      else repath = Math.min(repath, 0.3);
-      searchLeft = MONSTER.searchTime;
+    if (m.state === 'return') {
+      sound = null;
+      // Игрок идёт за ним после рассвета — это смертельно опасно.
+      const gap = distanceTo(target.pos);
+      const closing = gap > 0.1 &&
+        (target.vel.x * (m.pos.x - target.pos.x) + target.vel.z * (m.pos.z - target.pos.z)) / gap > 0.8;
+      const near = !inSafeZone(target.pos.x, target.pos.z) && !target.downed &&
+        (gap < MONSTER.provokeClose || (gap < MONSTER.provokeDistance && closing));
+      provoke = near ? provoke + dt : Math.max(0, provoke - dt);
+      if (provoke >= MONSTER.provokeTime) {
+        m.enraged = true;
+        remember(target.pos);
+        hunt();
+        return 'enraged';
+      }
+      if (distanceTo(LAIR) < 1.6) {
+        setState('away');
+        return 'vanished';
+      }
+      if (!path.length) goTo(LAIR);
+      follow(MONSTER.returnSpeed, dt);
+      return event;
     }
 
-    if (m.state === 'chase') {
-      const hidden = inSafeZone(target.pos.x, target.pos.z);
-      unseen = s.seen ? 0 : unseen + dt;
-      if (!hidden && unseen < MONSTER.loseTime) lastKnown = { x: target.pos.x, z: target.pos.z };
-      if (canReach(target, MONSTER.attackRange)) {
+    if (s.seen) notice += dt * Math.max(1, 8 / Math.max(s.distance, 1));
+    else notice = Math.max(0, notice - dt);
+    const spotted = s.seen && notice >= MONSTER.noticeTime;
+    const noise = s.heard ? target.pos : sound;
+    sound = null;
+
+    if (m.state === 'hunt' || (m.state === 'search' && unseen > 0)) {
+      const sensed = (s.seen && !s.indoors) || (s.heard && !s.indoors);
+      unseen = sensed ? 0 : unseen + dt;
+      if (sensed) remember(target.pos);
+      if (s.seen && s.indoors) {
+        remember(target.pos);
+        unseen = 0;
+        peek(target.pos);
+      } else if (unseen >= MONSTER.loseTime) {
+        setState('lost');
+        unseen = 0;
+      } else if (m.state === 'search') {
+        if (sensed) hunt();
+        else {
+          if (!path.length && (repath -= dt) <= 0) {
+            goTo(distanceTo(lastKnown) < 1.2 ? randomPoint(lastKnown.x, lastKnown.z, 4) : lastKnown);
+            repath = 0.6;
+          }
+          follow(MONSTER.searchSpeed, dt);
+        }
+      } else if (canReach(target, MONSTER.attackRange)) {
         setState('attack');
         struck = false;
-      } else if (hidden || unseen >= MONSTER.loseTime) {
+      } else if (unseen >= MONSTER.searchAfter) {
         setState('search');
-        notice = 0;
-        searchLeft = MONSTER.searchTime;
       } else {
         if ((repath -= dt) <= 0) {
           goTo(lastKnown);
           repath = 0.35;
         }
         follow(MONSTER.chaseSpeed, dt);
-        if (!path.length) turnTo(target.pos.x, target.pos.z, dt);
-      }
-    } else if (m.state === 'search') {
-      searchLeft -= dt;
-      repath -= dt;
-      if (searchLeft <= 0) {
-        setState('idle');
-      } else if (!path.length && repath <= 0) {
-        // Сначала точка, где видел в последний раз, потом круги вокруг неё.
-        goTo(lastKnown);
-        if (Math.hypot(path.at(-1).x - m.pos.x, path.at(-1).z - m.pos.z) < 1) {
-          goTo(randomPoint(lastKnown.x, lastKnown.z, 6));
+        if (m.speed === 0) {
+          turnTo(lastKnown.x, lastKnown.z, dt);
+          // Упёрся в границу огня — стоит и наблюдает.
+          if (s.seen && warded(target.pos.x, target.pos.z) && atWard()) {
+            watch = null;
+            setState('observe');
+            watched = 0;
+          }
         }
-        repath = 1.2;
-      } else if (follow(MONSTER.searchSpeed, dt)) {
-        m.yaw += Math.sin(m.time * 2.3) * 1.8 * dt; // оглядывается
       }
-    } else if (m.state === 'wander') {
-      if (follow(MONSTER.patrolSpeed, dt)) setState('idle');
-    } else if (m.time > 3) {
-      setState('wander');
-      goTo(randomPoint(0, 0, HALF_SIZE - 3));
+      return event;
+    }
+
+    if (spotted) {
+      remember(target.pos);
+      if (s.indoors) {
+        if (m.state !== 'observe' && bored <= 0) peek(target.pos);
+      } else if (!warded(target.pos.x, target.pos.z) || !atWard()) {
+        const calm = !warded(target.pos.x, target.pos.z);
+        hunt();
+        return calm ? 'alert' : null;
+      } else if (m.state !== 'observe') {
+        setState('observe');
+        watch = null;
+        watched = 0;
+      }
+    } else if (s.seen && notice > 0.15 && m.state !== 'observe') {
+      // Что-то мелькнуло — остановился и всматривается.
+      remember(target.pos);
+      watch = null;
+      setState('observe');
+      watched = MONSTER.observeMax - 1.5;
+    } else if (noise && m.state !== 'observe') {
+      if (m.state === 'investigate') {
+        if ((repath -= dt) <= 0) {
+          investigate(noise);
+          repath = 0.8;
+        }
+      } else investigate(noise);
+    }
+
+    if (m.state === 'observe') {
+      watched += dt;
+      if (path.length) follow(MONSTER.investigateSpeed, dt);
+      else {
+        const look = s.seen ? target.pos : watch ?? lastKnown;
+        if (look) turnTo(look.x, look.z, dt);
+        const limit = s.seen ? MONSTER.observeMax : MONSTER.observeTime;
+        if (m.time >= MONSTER.observeTime && watched >= Math.min(limit, MONSTER.observeMax) || watched >= MONSTER.observeMax) {
+          setState('patrol');
+          notice = 0;
+          idle = 0;
+          bored = 8; // отошёл от окна и какое-то время в дом не заглядывает
+        }
+      }
+    } else if (m.state === 'investigate') {
+      follow(MONSTER.investigateSpeed, dt);
+      if (!path.length) {
+        if (watch) {
+          setState('observe');
+          watched = 0;
+        } else setState('search');
+      } else if (m.time > 25) setState('search');
+    } else if (m.state === 'search') {
+      if (m.time >= MONSTER.searchTime) setState('patrol');
+      else {
+        if (!path.length && (repath -= dt) <= 0) {
+          goTo(randomPoint(lastKnown.x, lastKnown.z, 6));
+          repath = 1.2;
+        }
+        if (follow(MONSTER.searchSpeed, dt)) m.yaw += Math.sin(m.time * 2.3) * 1.8 * dt; // оглядывается
+      }
+    } else if (m.state === 'lost') {
+      m.yaw += Math.sin(m.time * 3) * 2.2 * dt;
+      if (m.time >= MONSTER.lostTime) {
+        notice = 0;
+        idle = 0;
+        m.enraged = false;
+        setState('patrol');
+      }
+    } else if (m.state === 'patrol') {
+      if (path.length) {
+        if (follow(MONSTER.patrolSpeed, dt)) {
+          idle = 2;
+          if (watch) {
+            setState('observe');
+            watched = 0;
+          }
+        }
+      } else if ((idle -= dt) <= 0) {
+        idle = 2;
+        choosePatrol();
+      }
     }
     return event;
   };
