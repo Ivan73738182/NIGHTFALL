@@ -1,0 +1,64 @@
+// Кубическая рука от первого лица. Пустые руки не показываются.
+// Всё держится в пределах 30 см от камеры, поэтому не уходит в стены.
+import * as THREE from 'three';
+import { createItemModel } from '../items/models.js';
+
+export function createHands(camera) {
+  const tinted = [];
+  // Свой «нарисованный» свет: прожектор фонарика не должен засвечивать руку.
+  const material = (color, shade = 1) => {
+    const mat = new THREE.MeshBasicMaterial();
+    tinted.push({ mat, base: new THREE.Color(color).multiplyScalar(shade) });
+    return mat;
+  };
+  // Грани разной яркости: +x, -x, +y, -y, +z, -z.
+  const cube = (color) => [0.72, 0.62, 1, 0.45, 0.82, 0.7].map((s) => material(color, s));
+  const box = (color, w, h, d, z) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cube(color));
+    mesh.position.z = z;
+    return mesh;
+  };
+
+  const root = new THREE.Group();
+  const arm = new THREE.Group();
+  arm.add(
+    box(0xc99470, 0.052, 0.052, 0.07, 0), // кисть
+    box(0xc99470, 0.048, 0.048, 0.05, 0.055),
+    box(0x34465c, 0.062, 0.062, 0.2, 0.17), // рукав
+  );
+  arm.rotation.set(0.32, 0.3, 0);
+  const holder = new THREE.Group();
+  holder.position.set(-0.004, 0.012, -0.028);
+  root.add(holder, arm);
+  camera.add(root);
+
+  const models = {};
+  const scales = { torch: 0.52, medkit: 0.34, wood: 0.34 };
+  let shown = null;
+  let raise = 0;
+  let time = 0;
+
+  return function update(item, dt, player, brightness) {
+    const kind = item?.kind ?? null;
+    if (kind !== shown) {
+      shown = kind;
+      raise = 0;
+      holder.clear();
+      if (kind) {
+        if (!models[kind]) {
+          models[kind] = createItemModel(kind, (color) => material(color));
+          models[kind].scale.setScalar(scales[kind]);
+        }
+        holder.add(models[kind]);
+      }
+    }
+    root.visible = kind !== null;
+    if (!kind) return;
+    raise += (1 - raise) * (1 - Math.exp(-12 * dt));
+    const speed = player.onGround ? Math.hypot(player.vel.x, player.vel.z) : 0;
+    time += dt * (1.5 + speed * 2.2);
+    const sway = 0.0015 + Math.min(speed, 5) * 0.0011;
+    root.position.set(0.135 + Math.cos(time) * sway, -0.105 - (1 - raise) * 0.1 + Math.sin(time * 2) * sway, -0.235);
+    for (const { mat, base } of tinted) mat.color.copy(base).multiplyScalar(brightness);
+  };
+}

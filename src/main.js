@@ -9,7 +9,12 @@ import {
   createVitals, damage, makeNoise, noiseLabel, NOISE, stepVitals, VITALS,
 } from './player/vitals.js';
 import { findInteraction } from './home/interactions.js';
-import { createHome, createInventory } from './home/state.js';
+import { createHome } from './home/state.js';
+import { heldItem, indexOfKind, ITEMS, moveItem, selectSlot, toggleTorch } from './items/inventory.js';
+import { createItemViews } from './items/views.js';
+import { createItemWorld } from './items/world.js';
+import { createHands } from './player/hands.js';
+import { createInventoryUI } from './ui/inventory.js';
 import { createAmbience } from './audio/ambience.js';
 import { createMonster } from './monster/brain.js';
 import { createMonsterModel } from './monster/model.js';
@@ -26,7 +31,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 const world = createWorld();
 const home = createHome();
 world.wards = home.wards;
-const inventory = createInventory();
+const items = createItemWorld();
+let inventory = items.loadout();
 const { scene, update: updateScene, flash } = createScene(world, renderer);
 const ambience = createAmbience();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
@@ -51,14 +57,14 @@ function restart() {
   Object.assign(previous, player.pos);
   controls.look.yaw = Math.PI / 2;
   controls.look.pitch = 0;
-  inventory.wood = 0;
-  inventory.torch.on = false;
   monster.reset();
   Object.assign(monsterPrevious, monster.pos);
   controls.stand();
   vitals = createVitals();
   home.reset();
-  inventory.torch = createInventory().torch;
+  items.reset();
+  inventory = items.loadout();
+  bagUI.close();
   downedScreen.hidden = true;
 }
 
@@ -68,11 +74,23 @@ torchLight.position.set(0.18, -0.15, 0);
 torchLight.target.position.set(0, 0, -5);
 camera.add(torchLight, torchLight.target);
 scene.add(camera);
+const updateHands = createHands(camera);
+const syncItems = createItemViews(scene);
 const torchButton = document.querySelector('#btn-light');
 controls.onLight(() => {
-  const torch = inventory.torch;
-  if (torch.docked || torch.charge <= 0 || vitals.state !== 'alive') return;
-  torch.on = !torch.on;
+  if (vitals.state !== 'alive') return;
+  const problem = toggleTorch(inventory);
+  if (problem) say(problem);
+});
+
+const bagUI = createInventoryUI({
+  open: () => controls.release(),
+  select: (i) => vitals.state === 'alive' && selectSlot(inventory, i),
+  move: (from, to) => vitals.state === 'alive' && moveItem(inventory, from, to),
+  drop(index) {
+    if (vitals.state !== 'alive') return;
+    items.drop(inventory, index, player.pos, controls.look.yaw, world.boxes, world.groundAt);
+  },
 });
 
 // Взаимодействие: двери и вещи в доме.
@@ -97,9 +115,23 @@ function doorAction() {
   };
 }
 
+function itemAction() {
+  const entry = items.target(player.pos, controls.look.yaw, world.boxes);
+  if (!entry) return null;
+  const { id, kind } = entry.item;
+  return {
+    text: `Подобрать: ${ITEMS[kind].name}`,
+    run: () => {
+      if (items.pickup(id, inventory) === 'full') say('Инвентарь полон');
+    },
+  };
+}
+
 function updatePrompt() {
   focused = vitals.state !== 'alive' ? null
-    : findInteraction(home, inventory, player.pos, controls.look.yaw) ?? doorAction();
+    : itemAction()
+      ?? findInteraction(home, inventory, player.pos, controls.look.yaw, items.create)
+      ?? doorAction();
   useButton.hidden = !focused;
   if (!focused) return;
   useButton.classList.toggle('info', !focused.run);
@@ -128,14 +160,15 @@ function updateStatus(dt) {
   const d = home.data;
   const hours = String(Math.floor(d.time)).padStart(2, '0');
   const minutes = String(Math.floor((d.time % 1) * 6) * 10).padStart(2, '0');
-  const torch = inventory.torch;
   const cycle = home.isNight() ? `Ночь ${d.night}` : `День ${d.night}`;
   const text = `${cycle} · ${hours}:${minutes} · ${WEATHER[d.weather].name}` +
-    ` · Аккумулятор ${Math.floor(d.battery)}% · Дрова ${inventory.wood}`;
+    ` · Аккумулятор ${Math.floor(d.battery)}%`;
   if (statusBar.textContent !== text) statusBar.textContent = text;
-  torchButton.disabled = torch.docked || torch.charge <= 0;
-  torchButton.classList.toggle('on', torch.on);
-  torchLight.intensity = torch.on && !torch.docked ? 30 * Math.min(1, 0.35 + torch.charge / 30) : 0;
+  const held = heldItem(inventory);
+  const lit = held?.kind === 'torch' && held.on;
+  torchButton.disabled = indexOfKind(inventory, 'torch') < 0;
+  torchButton.classList.toggle('on', lit);
+  torchLight.intensity = lit ? 30 * Math.min(1, 0.35 + held.charge / 30) : 0;
   if ((toastTime -= dt) <= 0) toast.classList.remove('show');
   updateVitals();
 }
@@ -148,7 +181,9 @@ const restartButton = document.querySelector('#btn-restart');
 restartButton.addEventListener('click', restart);
 
 function updateVitals() {
-  [vitals.health, vitals.stamina, inventory.torch.charge].forEach((value, i) => {
+  const torchSlot = indexOfKind(inventory, 'torch');
+  const charge = torchSlot < 0 ? 0 : inventory.slots[torchSlot].charge;
+  [vitals.health, vitals.stamina, charge].forEach((value, i) => {
     bars[i].style.transform = `scaleX(${value / 100})`;
   });
   bars[1].classList.toggle('empty', vitals.exhausted);
@@ -160,6 +195,7 @@ function updateVitals() {
   hud.classList.toggle('hurt', vitals.safe > VITALS.safeAfterHit - 0.6);
 
   downedScreen.hidden = vitals.state === 'alive';
+  hud.classList.toggle('down', vitals.state !== 'alive');
   if (vitals.state === 'alive') return;
   const dead = vitals.state === 'dead';
   downedTitle.textContent = dead ? 'ТЫ НЕ ДОЖИЛ ДО УТРА' : 'ТЫ УПАЛ';
@@ -190,7 +226,8 @@ renderer.setAnimationLoop((now) => {
     Object.assign(monsterPrevious, monster.pos);
     const command = controls.readCommand();
     // Мир живёт своей жизнью, даже когда игрок пойман.
-    for (const event of home.update(TICK, [inventory.torch])) {
+    const torches = inventory.slots.filter((i) => i?.kind === 'torch');
+    for (const event of home.update(TICK, torches)) {
       if (event === 'thunder') {
         flash();
         ambience.thunder();
@@ -204,7 +241,9 @@ renderer.setAnimationLoop((now) => {
       noise: vitals.noise, downed: vitals.state !== 'alive',
     };
     if (monster.update(target, TICK) === 'hit' && damage(vitals) && vitals.state === 'downed') {
-      inventory.torch.on = false;
+      inventory.held = null;
+      for (const item of inventory.slots) if (item?.kind === 'torch') item.on = false;
+      bagUI.close();
       controls.stand();
     }
     accumulator -= TICK;
@@ -218,6 +257,11 @@ renderer.setAnimationLoop((now) => {
   updatePrompt();
   updateCamera(player, smooth, controls.look, dt, vitals.state !== 'alive');
   updateStatus(dt);
+  bagUI.render(inventory);
+  syncItems(items.state.dropped, home.data.docked);
+  const held = heldItem(inventory);
+  const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
+  updateHands(vitals.state === 'alive' ? held : null, dt, player, glow);
   updateScene(now / 1000, dt, camera, home);
   ambience.update(dt, camera.position, home);
   renderer.render(scene, camera);

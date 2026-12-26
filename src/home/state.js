@@ -11,6 +11,7 @@ export function createHome(seed = 2024) {
     battery: HOME.startBattery, panels: false, activating: 0,
     outage: 0, strikeIn: null,
     fuel: 0, woodbox: HOME.boxLogs,
+    docked: [], // фонарики на зарядной станции
   });
   const data = fresh();
   let thunderIn = 6;
@@ -46,8 +47,8 @@ export function createHome(seed = 2024) {
     return null;
   }
 
-  /** torches — фонарики всех игроков. Возвращает список событий. */
-  function update(dt, torches = []) {
+  /** carried — фонарики в руках и карманах игроков. Возвращает список событий. */
+  function update(dt, carried = []) {
     const events = [];
     const before = data.time;
     data.time = (data.time + dt / HOME.hourSeconds) % 24;
@@ -84,16 +85,16 @@ export function createHome(seed = 2024) {
     let flow = 0;
     if (data.panels && data.outage <= 0) flow += HOME.chargeRate * sunlight();
     if (powered()) flow -= HOME.lampDrain;
-    for (const torch of torches) {
-      if (torch.docked) {
-        if (powered() && torch.charge < 100) {
-          torch.charge = Math.min(100, torch.charge + HOME.torchCharge * dt);
-          flow -= HOME.chargerDrain;
-        }
-      } else if (torch.on) {
-        torch.charge = Math.max(0, torch.charge - HOME.torchDrain * dt);
-        if (torch.charge === 0) torch.on = false;
+    for (const torch of data.docked) {
+      if (powered() && torch.charge < 100) {
+        torch.charge = Math.min(100, torch.charge + HOME.torchCharge * dt);
+        flow -= HOME.chargerDrain;
       }
+    }
+    for (const torch of carried) {
+      if (!torch.on) continue;
+      torch.charge = Math.max(0, torch.charge - HOME.torchDrain * dt);
+      if (torch.charge === 0) torch.on = false;
     }
     data.battery = Math.max(0, Math.min(100, data.battery + flow * dt));
     data.fuel = Math.max(0, data.fuel - dt);
@@ -116,6 +117,3 @@ export function createHome(seed = 2024) {
     },
   };
 }
-
-/** Личные вещи игрока. */
-export const createInventory = () => ({ wood: 0, torch: { charge: 100, on: false, docked: false } });

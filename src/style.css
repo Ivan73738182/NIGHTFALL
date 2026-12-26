@@ -98,7 +98,7 @@ html, body {
 .use {
   position: absolute;
   left: 50%;
-  bottom: 56px;
+  bottom: 92px;
   transform: translateX(-50%);
   padding: 13px 26px;
   border-radius: 999px;
@@ -224,3 +224,96 @@ html, body {
   font: 600 15px system-ui, sans-serif;
 }
 #btn-restart[hidden] { display: none; }
+
+/* быстрые слоты и рюкзак */
+#quick {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+}
+.slot {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1px solid rgba(214, 224, 240, 0.22);
+  background: rgba(10, 14, 22, 0.55);
+  color: #d6e0f0;
+  touch-action: none;
+}
+.slot svg {
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.slot.medkit { color: #ff8d86; }
+.slot.wood { color: #d9ab74; }
+.slot.selected {
+  border-color: #ffe2a0;
+  background: rgba(60, 46, 20, 0.7);
+  box-shadow: 0 0 12px rgba(255, 210, 130, 0.25);
+}
+.slot .charge {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: #8fc4ff;
+  transform-origin: left;
+}
+.slot.bag { margin-left: 8px; border-radius: 50%; }
+
+#backpack {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 5, 9, 0.55);
+  font-family: system-ui, sans-serif;
+  color: #e6ecf7;
+}
+#backpack[hidden] { display: none; }
+#backpack .panel {
+  width: min(92vw, 420px);
+  max-height: 96vh;
+  padding: 14px 18px;
+  border-radius: 20px;
+  border: 1px solid rgba(214, 224, 240, 0.18);
+  background: linear-gradient(165deg, rgba(26, 32, 46, 0.97), rgba(12, 15, 23, 0.97));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+#backpack header { display: flex; justify-content: space-between; align-items: center; }
+#backpack h2 { font: 600 19px Georgia, serif; letter-spacing: 0.16em; text-transform: uppercase; }
+#backpack h3 { margin: 8px 0 6px; font-size: 11px; font-weight: 600; color: #8d9bb4; }
+#bag-close { width: 34px; height: 34px; border: 0; background: none; color: #aab4c6; font-size: 17px; }
+#backpack .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#backpack .slot { width: 100%; height: 52px; }
+#backpack footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+#bag-hint { font-size: 12px; color: #aab4c6; }
+#bag-drop {
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 130, 120, 0.6);
+  background: rgba(120, 24, 28, 0.55);
+  color: #fff;
+  font: 600 13px system-ui, sans-serif;
+}
+#bag-drop:disabled { opacity: 0.35; }
+.bag-open #crosshair, .bag-open #btn-use { display: none; }
+.down #quick { display: none; }
+@media (max-height: 350px) {
+  #backpack .slot { height: 44px; }
+  #backpack .panel { padding: 8px 16px; }
+}

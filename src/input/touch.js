@@ -122,6 +122,7 @@ export function createTouchControls(root) {
 
   return {
     look,
+    release: releaseAll,
     stand() {
       held.crouch = false;
       $('#btn-crouch').classList.remove('pressed');

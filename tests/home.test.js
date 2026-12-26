@@ -4,7 +4,9 @@ import { TICK } from '../src/config.js';
 import { isFree } from '../src/player/collision.js';
 import { HOME, SPOTS } from '../src/home/config.js';
 import { findInteraction } from '../src/home/interactions.js';
-import { createHome, createInventory } from '../src/home/state.js';
+import { createHome } from '../src/home/state.js';
+import { count } from '../src/items/inventory.js';
+import { createItemWorld } from '../src/items/world.js';
 import { createMonster } from '../src/monster/brain.js';
 import { createWorld } from '../src/world/collision.js';
 
@@ -56,24 +58,26 @@ test('облака и дождь замедляют зарядку', () => {
 
 test('авария на 5 минут гасит свет и зарядку, камин горит', () => {
   const h = createHome();
-  const torch = { charge: 10, on: false, docked: true };
+  const torch = { charge: 10, on: false };
+  h.data.docked.push(torch);
   h.data.fuel = 400;
   h.data.panels = true;
   h.blackout();
   const b = h.data.battery;
-  run(h, 299, [torch]);
+  run(h, 299);
   assert.ok(!h.powered() && h.burning());
   assert.equal(h.data.battery, b);
   assert.equal(torch.charge, 10);
-  assert.ok(run(h, 2, [torch]).includes('restored'));
+  assert.ok(run(h, 2).includes('restored'));
   assert.ok(h.powered() && torch.charge > 10);
 });
 
 test('пустой аккумулятор: света и зарядки нет', () => {
   const h = createHome();
   h.data.battery = 0;
-  const torch = { charge: 10, on: false, docked: true };
-  run(h, 5, [torch]);
+  const torch = { charge: 10, on: false };
+  h.data.docked.push(torch);
+  run(h, 5);
   assert.ok(!h.powered());
   assert.equal(torch.charge, 10);
 });
@@ -90,40 +94,46 @@ test('гроза иногда выбивает электричество', () =
 
 test('камин: нужны дрова, огонь гаснет, когда прогорят', () => {
   const h = createHome();
-  const inv = createInventory();
-  const at = (id) => findInteraction(h, inv, { x: SPOTS[id].x + 0.5, y: SPOTS[id].y, z: SPOTS[id].z }, Math.PI / 2);
+  const items = createItemWorld();
+  const inv = items.loadout();
+  const at = (id) => findInteraction(h, inv, { x: SPOTS[id].x + 0.5, y: SPOTS[id].y, z: SPOTS[id].z }, Math.PI / 2, items.create);
   assert.equal(at('fireplace').run, undefined);
   at('woodbox').run();
-  assert.equal(inv.wood, 1);
+  assert.equal(count(inv, 'wood'), 1);
   at('fireplace').run();
-  assert.ok(h.burning() && inv.wood === 0);
+  assert.ok(h.burning() && count(inv, 'wood') === 0);
   run(h, HOME.logBurn + 1);
   assert.ok(!h.burning());
 });
 
 test('зарядная станция принимает и отдаёт фонарик', () => {
   const h = createHome();
-  const inv = createInventory();
-  inv.torch.charge = 20;
-  const use = () => findInteraction(h, inv, { x: SPOTS.charger.x, y: 0, z: SPOTS.charger.z + 1 }, 0);
+  const items = createItemWorld();
+  const inv = items.loadout();
+  const torch = inv.slots[0];
+  torch.charge = 20;
+  const use = () => findInteraction(h, inv, { x: SPOTS.charger.x, y: 0, z: SPOTS.charger.z + 1 }, 0, items.create);
   use().run();
-  run(h, 30, [inv.torch]);
-  assert.ok(inv.torch.charge > 45);
+  assert.equal(count(inv, 'torch'), 0);
+  run(h, 30);
+  assert.ok(torch.charge > 45);
   use().run();
-  assert.ok(!inv.torch.docked);
+  assert.equal(count(inv, 'torch'), 1);
+  assert.equal(h.data.docked.length, 0);
 });
 
 test('ко всем точкам можно подойти', () => {
   const world = createWorld();
   for (const [id, spot] of Object.entries(SPOTS)) {
     const home = createHome();
-    const inv = createInventory();
+    const items = createItemWorld();
+    const inv = items.loadout();
     let ok = false;
     for (let a = 0; a < 32 && !ok; a++) {
       for (const r of [0.6, 0.9, 1.2, 1.5]) {
         const pos = { x: spot.x + Math.sin((a * Math.PI) / 16) * r, y: spot.y + 0.02, z: spot.z + Math.cos((a * Math.PI) / 16) * r };
         const yaw = Math.atan2(-(spot.x - pos.x), -(spot.z - pos.z));
-        if (isFree(pos, 0.3, 1.8, world.boxes) && findInteraction(home, inv, pos, yaw)?.id === id) ok = true;
+        if (isFree(pos, 0.3, 1.8, world.boxes) && findInteraction(home, inv, pos, yaw, items.create)?.id === id) ok = true;
       }
     }
     assert.ok(ok, id);
