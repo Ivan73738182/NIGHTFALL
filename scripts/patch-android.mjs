@@ -12,6 +12,7 @@ writeFileSync(
   'android/app/src/main/java/com/ivangames/nightfall/MainActivity.java',
   `package com.ivangames.nightfall;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.WindowManager;
 import androidx.core.view.WindowCompat;
@@ -23,6 +24,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Пока грузится игра, вокруг не должно быть серых полос.
+        getWindow().getDecorView().setBackgroundColor(Color.rgb(5, 7, 10));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideBars();
     }

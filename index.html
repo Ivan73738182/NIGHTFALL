@@ -4,8 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>NIGHTFALL</title>
+  <!-- Стили заставки прямо здесь: она должна появиться раньше всего остального. -->
+  <style>
+    #loading { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 18px; background: #05070a; color: #eef2fb;
+      transition: opacity 0.45s ease; }
+    #loading.done { opacity: 0; pointer-events: none; }
+    #loading strong { font: 700 clamp(32px, 8vw, 64px) Georgia, serif; letter-spacing: 0.24em;
+      padding-left: 0.24em; }
+    #loading span { font: 500 12px system-ui, sans-serif; letter-spacing: 0.4em; padding-left: 0.4em;
+      text-transform: uppercase; color: #d98a8e; animation: breathe 1.4s ease-in-out infinite alternate; }
+    @keyframes breathe { from { opacity: 0.35; } to { opacity: 1; } }
+  </style>
 </head>
 <body>
+  <div id="loading" role="status"><strong>NIGHTFALL</strong><span>Загрузка</span></div>
   <canvas id="game"></canvas>
   <div id="hud">
     <div id="warmth"></div>

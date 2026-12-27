@@ -498,6 +498,16 @@ function countFrame(now) {
 let last = performance.now();
 let accumulator = 0;
 
+// Заставка уходит, когда мир уже нарисован: первые кадры самые долгие (компилируются шейдеры).
+const loading = document.querySelector('#loading');
+let bootFrames = 0;
+
+function finishLoading() {
+  if (bootFrames > 2 || ++bootFrames <= 2) return;
+  loading.addEventListener('transitionend', () => loading.remove(), { once: true });
+  loading.classList.add('done');
+}
+
 // Физика идёт с фиксированным шагом, картинка интерполируется между тиками.
 renderer.setAnimationLoop((now) => {
   // Ограничение кадров: бережёт батарею и греет меньше.
@@ -505,6 +515,7 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
   last = now;
   countFrame(now);
+  finishLoading();
   if (mode !== 'game') {
     if (mode === 'menu') renderMenu(now, dt);
     renderer.render(scene, camera);
