@@ -2,10 +2,12 @@
 // transport: { send(peer, text), disconnect(peer) }. Сообщение — одна строка JSON.
 import { MAX_PLAYERS } from '../game/session.js';
 import { isColor, joinRoster } from '../player/colors.js';
+import { createDrivePredictor } from './drive.js';
+import { createStreams } from './interp.js';
 
-export const PROTOCOL = 1;
-const STATE_EVERY = 1 / 15;
-const MOVE_EVERY = 1 / 20;
+export const PROTOCOL = 2;
+const STATE_EVERY = 1 / 20;
+const MOVE_EVERY = 1 / 30;
 const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit']);
 
 const parse = (text) => {
@@ -17,9 +19,18 @@ const parse = (text) => {
   }
 };
 
+const clock = () => performance.now() / 1000;
+
+/** Положение игрока для плавной отрисовки. */
+const poseOf = (body, look) => ({
+  x: body.pos.x, y: body.pos.y, z: body.pos.z, yaw: look.yaw, pitch: look.pitch,
+  speed: Math.hypot(body.vel.x, body.vel.z),
+});
+
 /** roster — { playerId: цвет }, переживает выход игрока и сохранение. */
-export function createHost({ session, transport, roster, selfId }) {
+export function createHost({ session, transport, roster, selfId, now = clock }) {
   const peers = new Map(); // номер соединения → id игрока
+  const streams = createStreams(MOVE_EVERY);
   let pending = [];
   let wait = 0;
 
@@ -48,6 +59,7 @@ export function createHost({ session, transport, roster, selfId }) {
     const player = session.addPlayer(id, color);
     player.remote = true;
     peers.set(peer, id);
+    streams.drop(id);
     send(peer, { t: 'welcome', color, snap: session.snapshot() });
     session.emit('say', { text: 'Игрок присоединился' });
   }
@@ -56,6 +68,7 @@ export function createHost({ session, transport, roster, selfId }) {
     const id = peers.get(peer);
     if (!id) return;
     peers.delete(peer);
+    streams.drop(id);
     session.removePlayer(id);
     session.emit('say', { text: 'Игрок вышел' });
   }
@@ -68,14 +81,24 @@ export function createHost({ session, transport, roster, selfId }) {
       if (m.t === 'hello') return hello(peer, m);
       const id = peers.get(peer);
       if (!id) return;
-      if (m.t === 'move') session.setRemote(id, m);
-      else if (m.t === 'act' && ACTIONS.has(m.a?.type)) session.act(id, m.a);
+      if (m.t === 'move') {
+        session.setRemote(id, m);
+        const p = session.players.get(id);
+        if (p && m.e === p.epoch) streams.push(id, m.ts, now(), poseOf(p.body, p.look));
+      } else if (m.t === 'act' && ACTIONS.has(m.a?.type)) {
+        session.act(id, m.a);
+        const p = session.players.get(id);
+        if (p && Number.isInteger(m.n)) p.ack = m.n;
+        wait = 0; // ответ уходит гостю в ближайший тик
+      }
       else if (m.t === 'bye') {
         leave(peer);
         transport.disconnect(peer);
       }
     },
     closed: leave,
+    /** Плавное положение гостя для отрисовки. */
+    pose: (id) => streams.read(id, now()),
     /** События мира из session.drain(): уйдут гостям со следующим снимком. */
     publish(events) {
       if (peers.size) pending.push(...events);
@@ -85,11 +108,12 @@ export function createHost({ session, transport, roster, selfId }) {
         pending = [];
         return;
       }
-      if ((wait -= dt) > 0) return;
-      wait = STATE_EVERY;
+      if ((wait -= dt) > 1e-9) return;
+      wait = Math.max(0, wait + STATE_EVERY);
+      const ts = now();
       const snap = session.snapshot();
       for (const [peer, id] of peers) {
-        send(peer, { t: 'state', snap, events: pending.filter((e) => !e.to || e.to === id) });
+        send(peer, { t: 'state', ts, snap, events: pending.filter((e) => !e.to || e.to === id) });
       }
       pending = [];
     },
@@ -102,13 +126,45 @@ export function createHost({ session, transport, roster, selfId }) {
 }
 
 /** on: { welcome(color), events(list), rejected(reason) } */
-export function createClient({ session, transport, id, color, on }) {
+export function createClient({ session, transport, id, color, on, now = clock }) {
+  const streams = createStreams(STATE_EVERY);
+  const driver = createDrivePredictor(session.car);
   let ready = false;
   let wait = 0;
+  let seq = 0;
+  let unconfirmed = []; // действия, которые хост ещё не подтвердил
   const send = (message) => transport.send('host', JSON.stringify(message));
+  const driving = () => session.car.state.seats[0] === id;
+
+  function record(ts) {
+    const at = now();
+    const { monster, car } = session;
+    streams.push('monster', ts, at, { ...monster.pos, yaw: monster.yaw });
+    const { x, y, z, yaw } = car.state;
+    if (!driving()) streams.push('car', ts, at, { x, y, z, yaw });
+    for (const p of session.players.values()) {
+      if (p.id !== id) streams.push(p.id, ts, at, poseOf(p.body, p.look));
+    }
+  }
+
+  function state(m) {
+    const keepCar = driving() && m.snap.car.seats[0] === id;
+    session.mirror(m.snap, id, { keepCar });
+    if (keepCar) {
+      driver.reconcile(m.snap.car);
+      streams.drop('car');
+    } else driver.reset();
+    record(m.ts);
+    // Неподтверждённое накладываем поверх снимка, иначе фонарик «мигал бы» назад.
+    const ack = session.players.get(id)?.ack ?? 0;
+    unconfirmed = unconfirmed.filter((u) => u.n > ack);
+    for (const u of unconfirmed) session.predict(id, u.a);
+    on.events(m.events);
+  }
 
   return {
     ready: () => ready,
+    driving,
     start: () => send({ t: 'hello', v: PROTOCOL, id, color }),
     message(text) {
       const m = parse(text);
@@ -118,27 +174,40 @@ export function createClient({ session, transport, id, color, on }) {
         session.mirror(m.snap, id);
         ready = true;
         on.welcome(m.color);
-      } else if (m.t === 'state' && ready) {
-        session.mirror(m.snap, id);
-        on.events(m.events);
-      } else if (m.t === 'reject') {
+      } else if (m.t === 'state' && ready) state(m);
+      else if (m.t === 'reject') {
         ready = false;
         on.rejected(m.reason);
       }
     },
-    /** drive — { throttle, steer }, если игрок за рулём. */
+    /** Плавное положение чужого объекта: 'monster', 'car' или id игрока. */
+    pose: (name) => streams.read(name, now()),
+    /** Тик машины у водителя-гостя. drive — { throttle: -1…1, steer: -1…1 }. */
+    drive(dt, input) {
+      const p = session.players.get(id);
+      if (!ready || !p || !driving()) return;
+      const { monster } = session;
+      driver.step(dt, p.vitals.state === 'alive' ? input : { throttle: 0, steer: 0 },
+        monster.state === 'away' ? [] : [{ x: monster.pos.x, z: monster.pos.z, r: 0.5 }]);
+    },
+    /** Отправить своё положение хосту. drive — команды руля. */
     tick(dt, drive) {
       const p = session.players.get(id);
-      if (!ready || !p || (wait -= dt) > 0) return;
-      wait = MOVE_EVERY;
+      if (!ready || !p) return;
+      if ((wait -= dt) > 1e-9) return;
+      wait = Math.max(0, wait + MOVE_EVERY);
       const { body, look, epoch } = p;
       send({
-        t: 'move', e: epoch, pos: body.pos, vel: body.vel, c: body.crouching, g: body.onGround,
+        t: 'move', ts: now(), e: epoch, pos: body.pos, vel: body.vel, c: body.crouching, g: body.onGround,
         yaw: look.yaw, pitch: look.pitch, drive,
       });
     },
     act(action) {
-      if (ready) send({ t: 'act', a: action });
+      if (!ready) return;
+      seq += 1;
+      send({ t: 'act', n: seq, a: action });
+      unconfirmed.push({ n: seq, a: action });
+      session.predict(id, action);
     },
     close() {
       if (ready) send({ t: 'bye' });

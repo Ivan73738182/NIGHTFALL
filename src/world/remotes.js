@@ -5,66 +5,64 @@ import { PLAYER } from '../config.js';
 import { heldItem } from '../items/inventory.js';
 import { createAvatar } from '../player/avatar.js';
 
-const LIGHTS = 3;
-
 export function createRemotes(scene) {
-  const views = new Map(); // id → { avatar, pos, yaw }
-  let lights = [];
+  const views = new Map(); // id → { avatar }
+  const lights = [];
+
+  // Прожекторов ровно столько, сколько товарищей: каждый лишний отнимает FPS.
+  // Шейдеры пересобираются только когда кто-то входит или выходит.
+  function setLights(count) {
+    while (lights.length < count) {
+      const light = new THREE.SpotLight(0xfff1d0, 0, 18, 0.42, 0.55, 1.4);
+      scene.add(light, light.target);
+      lights.push(light);
+    }
+    while (lights.length > count) {
+      const light = lights.pop();
+      scene.remove(light, light.target);
+    }
+  }
 
   function view(id, color) {
     let v = views.get(id);
     if (!v) {
-      v = { avatar: createAvatar(scene, color), pos: null, yaw: 0 };
+      v = { avatar: createAvatar(scene, color) };
       views.set(id, v);
     }
     return v;
   }
 
   return {
-    /** Прожекторы добавляются только в игре по сети: в одиночной они не тратят FPS. */
-    enable() {
-      if (lights.length) return;
-      lights = Array.from({ length: LIGHTS }, () => {
-        const light = new THREE.SpotLight(0xfff1d0, 0, 18, 0.42, 0.55, 1.4);
-        scene.add(light, light.target);
-        return light;
-      });
-    },
+    /** Комната закрыта: убираем свет и персонажей. */
     disable() {
-      for (const light of lights) scene.remove(light, light.target);
-      lights = [];
+      setLights(0);
       this.clear();
     },
     clear() {
       for (const v of views.values()) v.avatar.show(false);
     },
     /** hidden — id игрока, из глаз которого сейчас смотрим. car — сглаженное положение машины. */
-    update(session, selfId, car, dt, hidden = null) {
-      const k = 1 - Math.exp(-14 * dt);
+    update(session, selfId, car, dt, hidden, poseOf) {
       let lit = 0;
       for (const v of views.values()) v.avatar.show(false);
-      for (const p of session.players.values()) {
-        if (p.id === selfId || !p.online) continue;
+      const team = [...session.players.values()].filter((p) => p.id !== selfId && p.online);
+      setLights(team.length);
+      for (const p of team) {
         const v = view(p.id, p.color);
         const seat = session.car.state.seats.indexOf(p.id);
-        const goal = seat >= 0 ? toWorld(car, SEATS[seat].x, SEATS[seat].z) : p.body.pos;
-        const yaw = seat >= 0 ? car.yaw : p.look.yaw;
-        if (!v.pos || seat >= 0 || Math.hypot(goal.x - v.pos.x, goal.z - v.pos.z) > 3) {
-          v.pos = { ...goal };
-          v.yaw = yaw;
-        } else {
-          for (const axis of ['x', 'y', 'z']) v.pos[axis] += (goal[axis] - v.pos[axis]) * k;
-          v.yaw += Math.atan2(Math.sin(yaw - v.yaw), Math.cos(yaw - v.yaw)) * k;
-        }
+        const net = poseOf(p.id);
+        const pos = seat >= 0 ? toWorld(car, SEATS[seat].x, SEATS[seat].z) : net ?? p.body.pos;
+        const yaw = seat >= 0 ? car.yaw : net?.yaw ?? p.look.yaw;
+        const speed = net?.speed ?? Math.hypot(p.body.vel.x, p.body.vel.z);
         const held = seat >= 0 ? null : heldItem(p.inventory);
         const downed = p.vitals.state !== 'alive';
         v.avatar.setColor(p.color);
         v.avatar.show(p.id !== hidden);
-        v.avatar.root.position.set(v.pos.x, v.pos.y, v.pos.z);
-        v.avatar.root.rotation.y = v.yaw;
+        v.avatar.root.position.set(pos.x, pos.y, pos.z);
+        v.avatar.root.rotation.y = yaw;
         v.avatar.hold(downed ? null : held?.kind ?? null);
         v.avatar.update({
-          speed: seat >= 0 ? 0 : Math.hypot(p.body.vel.x, p.body.vel.z),
+          speed: seat >= 0 ? 0 : speed,
           crouching: p.body.crouching,
           seated: seat >= 0,
           downed,
@@ -73,12 +71,12 @@ export function createRemotes(scene) {
         if (held?.kind === 'torch' && held.on && p.id !== hidden && lit < lights.length) {
           const light = lights[lit];
           lit += 1;
-          const pitch = p.look.pitch;
-          const dx = -Math.sin(v.yaw) * Math.cos(pitch);
-          const dz = -Math.cos(v.yaw) * Math.cos(pitch);
-          const eye = v.pos.y + (p.body.crouching ? PLAYER.crouchEye : PLAYER.standEye) - 0.2;
-          light.position.set(v.pos.x + dx * 0.45, eye, v.pos.z + dz * 0.45);
-          light.target.position.set(v.pos.x + dx * 5, eye + Math.sin(pitch) * 5, v.pos.z + dz * 5);
+          const pitch = net?.pitch ?? p.look.pitch;
+          const dx = -Math.sin(yaw) * Math.cos(pitch);
+          const dz = -Math.cos(yaw) * Math.cos(pitch);
+          const eye = pos.y + (p.body.crouching ? PLAYER.crouchEye : PLAYER.standEye) - 0.2;
+          light.position.set(pos.x + dx * 0.45, eye, pos.z + dz * 0.45);
+          light.target.position.set(pos.x + dx * 5, eye + Math.sin(pitch) * 5, pos.z + dz * 5);
           light.intensity = 30 * Math.min(1, 0.35 + held.charge / 30);
         }
       }

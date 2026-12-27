@@ -4,9 +4,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PLAYER } from '../config.js';
 import { createItemModel, worldMaterial } from '../items/models.js';
 import { PLAYER_COLORS } from './colors.js';
-import { poseFor, stepPhase } from './pose.js';
+import { mixPose, poseFor, stepPhase } from './pose.js';
 
 const HEIGHT = PLAYER.standHeight;
+// Где предмет относительно плеча, чтобы кисть его не закрывала: вперёд, вниз.
+const GRIP = { torch: [0.14, -0.31], medkit: [0.11, -0.43], wood: [0.14, -0.33], fuel: [0.11, -0.54] };
+const HELD_SCALE = { torch: 1.6, medkit: 1.15, wood: 1.15, fuel: 1.05 }; // чуть крупнее, чтобы было видно
 const HIP = -0.04; // в координатах модели: ступни −0.5, макушка 0.5
 const PIVOTS = {
   Torso: [0, HIP, 0],
@@ -103,8 +106,9 @@ export function createAvatar(scene, colorIndex = 0) {
   }).catch((error) => console.error('Не удалось загрузить персонажа', error));
 
   const holder = new THREE.Group(); // предмет в правой руке
-  holder.position.set(0.04, -0.33, 0.1);
   let held = null;
+  let crouch = 0; // 0 стоит, 1 присел
+  let lie = 0;
 
   return {
     root,
@@ -115,7 +119,8 @@ export function createAvatar(scene, colorIndex = 0) {
       if (!kind) return;
       const model = createItemModel(kind, worldMaterial);
       model.rotation.y = -Math.PI / 2; // носом вперёд
-      model.scale.setScalar((kind === 'torch' ? 1 : 0.8) / HEIGHT);
+      model.scale.setScalar(HELD_SCALE[kind] / HEIGHT);
+      holder.position.set(GRIP[kind][0], GRIP[kind][1], 0.1);
       holder.add(model);
       joints.ArmR.add(holder);
     },
@@ -133,7 +138,13 @@ export function createAvatar(scene, colorIndex = 0) {
       if (!meshes.length) return;
       time += dt;
       phase = stepPhase(phase, state.speed ?? 0, dt);
-      const p = poseFor(state, phase, time);
+      const k = 1 - Math.exp(-12 * dt);
+      crouch += ((state.crouching && !state.seated && !state.downed ? 1 : 0) - crouch) * k;
+      lie += ((state.downed ? 1 : 0) - lie) * k;
+      const up = { ...state, downed: false };
+      let p = mixPose(poseFor({ ...up, crouching: false }, phase, time), poseFor({ ...up, crouching: true }, phase, time), crouch);
+      if (state.seated && !state.downed) p = poseFor(state, phase, time);
+      if (lie > 0.001) p = mixPose(p, poseFor({ downed: true }, phase, time), lie);
       // feet стоит на полу; лёжа приподнимаем на толщину спины.
       feet.position.y = 0.12 * p.lie;
       feet.rotation.z = p.lie * (Math.PI / 2);

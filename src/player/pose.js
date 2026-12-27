@@ -39,12 +39,19 @@ function basePose({ speed = 0, crouching = false, seated = false, downed = false
   if (!crouching) return grounded(pose);
   return grounded({
     ...pose,
-    lean: 0.55,
-    head: -0.4,
-    legL: 1.05 + swing * 0.3,
-    legR: -0.9 - swing * 0.3,
+    lean: 0.6,
+    head: -0.45,
+    legL: 1.2 + swing * 0.25,
+    legR: -1.05 - swing * 0.25,
   });
 }
 
 /** Фаза шага растёт с пройденным расстоянием, чтобы ноги не «скользили». */
 export const stepPhase = (phase, speed, dt) => phase + speed * dt * 3.1;
+
+/** Плавный переход между позами: k = 0 — первая, 1 — вторая. */
+export function mixPose(a, b, k) {
+  const out = {};
+  for (const key of Object.keys(a)) out[key] = a[key] + (b[key] - a[key]) * k;
+  return out;
+}

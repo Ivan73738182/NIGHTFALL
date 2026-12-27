@@ -494,7 +494,6 @@ async function hostGame(index) {
     message: (peer, data) => host.message(peer, data),
     peer: (peer, open) => { if (!open) host.closed(peer); },
   });
-  remotes.enable();
   startGame();
   save();
   say(myIps.length ? `Комната открыта · IP ${myIps[0]}` : 'Нет Wi-Fi: друзья не смогут подключиться');
@@ -562,7 +561,6 @@ async function joinGame(ip) {
         me = null;
         linkSelf();
         slot = null;
-        remotes.enable();
         startGame();
         say('Ты в комнате');
       },
@@ -737,31 +735,38 @@ const spectator = { yaw: 0, pitch: 0, pos: null };
 /** Глаза того, за кем наблюдаем. */
 function spectate(target, dt) {
   const seat = car.state.seats.indexOf(target.id);
-  const base = seat >= 0 ? toWorld(carSmooth, SEATS[seat].x, SEATS[seat].z) : target.body.pos;
+  const pose = netPose(target.id);
+  const look = pose ?? target.look;
+  const base = seat >= 0 ? toWorld(carSmooth, SEATS[seat].x, SEATS[seat].z) : pose ?? target.body.pos;
   const height = seat >= 0 ? EYE : target.vitals.state === 'downed' ? 0.35
     : target.body.crouching ? PLAYER.crouchEye : PLAYER.standEye;
-  const yaw = target.look.yaw + (seat >= 0 ? carSmooth.yaw : 0);
+  const yaw = look.yaw + (seat >= 0 ? carSmooth.yaw : 0);
   const goal = { x: base.x, y: base.y + height, z: base.z };
   if (!spectator.pos || Math.hypot(goal.x - spectator.pos.x, goal.z - spectator.pos.z) > 3) {
-    Object.assign(spectator, { pos: goal, yaw, pitch: target.look.pitch });
+    Object.assign(spectator, { pos: goal, yaw, pitch: look.pitch });
   }
   const k = 1 - Math.exp(-14 * dt);
   for (const axis of ['x', 'y', 'z']) spectator.pos[axis] += (goal[axis] - spectator.pos[axis]) * k;
   spectator.yaw += Math.atan2(Math.sin(yaw - spectator.yaw), Math.cos(yaw - spectator.yaw)) * k;
-  spectator.pitch += (target.look.pitch - spectator.pitch) * k;
+  spectator.pitch += (look.pitch - spectator.pitch) * k;
   camera.position.set(spectator.pos.x, spectator.pos.y, spectator.pos.z);
   camera.rotation.set(spectator.pitch, spectator.yaw, 0);
 }
+
+/** Плавное положение другого игрока в сетевой игре. */
+const netPose = (id) => (net?.role === 'host' ? net.host.pose(id) : net?.client?.pose(id)) ?? null;
 
 function tick(command) {
   const guest = net?.role === 'guest';
   Object.assign(previous, me.body.pos);
   if (guest) {
     // Двери и своё движение считаем на месте, остальной мир приходит от хоста.
+    Object.assign(carPrevious, car.state);
     world.doors.update(TICK, seatIndex() >= 0 ? car.bodyPoints() : [me.body, ...car.bodyPoints()]);
-    session.stepLocal(self, command, TICK);
     const drive = seatIndex() === 0 && !downedNow()
       ? { throttle: command.moveY, steer: command.moveX } : { throttle: 0, steer: 0 };
+    net.client.drive(TICK, drive);
+    session.stepLocal(self, command, TICK); // в машине садимся уже по новому её положению
     net.client.tick(TICK, drive);
     return;
   }
@@ -803,20 +808,19 @@ renderer.setAnimationLoop((now) => {
   }
   const guest = net?.role === 'guest';
   const a = accumulator / TICK;
-  // Чужое у гостя приходит 15 раз в секунду — догоняем плавно.
-  const k = 1 - Math.exp(-14 * dt);
+  for (const axis of ['x', 'y', 'z']) smooth[axis] = previous[axis] + (me.body.pos[axis] - previous[axis]) * a;
+  // Чужое у гостя берётся из буфера сети; свою машину за рулём считаем сами.
+  const netMonster = guest ? netPose('monster') : null;
+  const netCar = guest && !net.client.driving() ? netPose('car') : null;
   for (const axis of ['x', 'y', 'z']) {
-    smooth[axis] = previous[axis] + (me.body.pos[axis] - previous[axis]) * a;
-    monsterSmooth[axis] = guest
-      ? monsterSmooth[axis] + (monster.pos[axis] - monsterSmooth[axis]) * k
-      : monsterPrevious[axis] + (monster.pos[axis] - monsterPrevious[axis]) * a;
+    monsterSmooth[axis] = netMonster ? netMonster[axis]
+      : guest ? monster.pos[axis]
+        : monsterPrevious[axis] + (monster.pos[axis] - monsterPrevious[axis]) * a;
   }
   for (const key of ['x', 'y', 'z', 'yaw']) {
-    carSmooth[key] = guest
-      ? carSmooth[key] + (car.state[key] - carSmooth[key]) * k
-      : carPrevious[key] + (car.state[key] - carPrevious[key]) * a;
+    carSmooth[key] = netCar ? netCar[key] : carPrevious[key] + (car.state[key] - carPrevious[key]) * a;
   }
-  monsterModel.update(monster, monsterSmooth, dt);
+  monsterModel.update(netMonster ? { ...monster, yaw: netMonster.yaw } : monster, monsterSmooth, dt);
   const spot = director.data.silhouette;
   monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, me.body.pos, dt);
   syncPrints(director.data.prints);
@@ -830,7 +834,7 @@ renderer.setAnimationLoop((now) => {
     camera.position.set(eye.x, eye.y, eye.z);
     camera.rotation.set(controls.look.pitch, carSmooth.yaw + controls.look.yaw, 0);
   } else updateCamera(me.body, smooth, controls.look, dt, downedNow());
-  if (net) remotes.update(session, self, carSmooth, dt, watched?.id ?? null);
+  if (net) remotes.update(session, self, carSmooth, dt, watched?.id ?? null, netPose);
   updateStatus(dt);
   bagUI.render(me.inventory, Boolean(session.giveTarget(self)));
   syncItems(items.state.dropped, home.data.docked);

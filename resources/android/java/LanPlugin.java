@@ -2,6 +2,7 @@ package com.ivangames.nightfall;
 
 import android.content.Context;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -15,6 +16,27 @@ import java.io.IOException;
 public class LanPlugin extends Plugin implements LanCore.Listener {
     private final LanCore core = new LanCore(this);
     private WifiManager.MulticastLock lock;
+    private WifiManager.WifiLock awake;
+
+    private WifiManager wifi() {
+        return (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+    }
+
+    /** Без этого Wi-Fi экономит батарею, и пакеты приходят рывками с задержкой. */
+    @SuppressWarnings("deprecation")
+    private synchronized void keepWifiAwake() {
+        WifiManager wifi = wifi();
+        if (wifi == null || awake != null) return;
+        int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+        try {
+            awake = wifi.createWifiLock(mode, "nightfall");
+            awake.setReferenceCounted(false);
+            awake.acquire();
+        } catch (RuntimeException refused) {
+            awake = null; // играть можно и без этого
+        }
+    }
 
     @PluginMethod
     public void host(PluginCall call) {
@@ -25,7 +47,8 @@ public class LanPlugin extends Plugin implements LanCore.Listener {
             return;
         }
         // Без этого многие телефоны не слышат поисковые запросы.
-        WifiManager wifi = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        keepWifiAwake();
+        WifiManager wifi = wifi();
         if (wifi != null && lock == null) {
             lock = wifi.createMulticastLock("nightfall");
             lock.setReferenceCounted(false);
@@ -65,6 +88,7 @@ public class LanPlugin extends Plugin implements LanCore.Listener {
         new Thread(() -> {
             try {
                 core.join(ip, 4000);
+                keepWifiAwake(); // после join: внутри него старая связь закрывается
                 call.resolve();
             } catch (IOException error) {
                 call.reject("Нет ответа от " + ip);
@@ -92,6 +116,10 @@ public class LanPlugin extends Plugin implements LanCore.Listener {
 
     private void shutdown() {
         core.stop();
+        if (awake != null) {
+            awake.release();
+            awake = null;
+        }
         if (lock != null) {
             lock.release();
             lock = null;

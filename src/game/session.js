@@ -54,6 +54,7 @@ export function createSession() {
       inventory: items.loadout(),
       drive: { throttle: 0, steer: 0 },
       epoch: 0, // растёт при каждом переносе игрока, чтобы отбросить старые пакеты гостя
+      ack: 0, // номер последнего выполненного действия гостя
     };
   }
 
@@ -64,6 +65,7 @@ export function createSession() {
       p.online = true;
       p.color = color;
       p.epoch += 1;
+      p.ack = 0;
     } else {
       p = newPlayer(id, color);
       players.set(id, p);
@@ -230,6 +232,24 @@ export function createSession() {
     }
   }
 
+  /**
+   * Гость показывает своё действие сразу, не дожидаясь хоста: фонарик, фары, слот, дверь.
+   * Решает всё равно хост — его следующий снимок это подтвердит или отменит.
+   */
+  function predict(id, action) {
+    const p = players.get(id);
+    if (!p || p.vitals.state !== 'alive') return;
+    const seat = seatOf(p);
+    if (action.type === 'torch') {
+      if (seat === 0) car.state.lights = !car.state.lights;
+      else if (seat < 0) toggleTorch(p.inventory);
+    } else if (action.type === 'select') {
+      if (seat < 0) selectSlot(p.inventory, action.index);
+    } else if (action.type === 'use' && action.key?.startsWith('door:') && seat < 0) {
+      world.doors.toggle(action.key.slice(5), actors());
+    }
+  }
+
   /** Движение, выносливость и шум своего персонажа. */
   function stepLocal(id, command, dt) {
     const p = players.get(id);
@@ -377,6 +397,7 @@ export function createSession() {
         id: p.id,
         color: p.color,
         epoch: p.epoch,
+        ack: p.ack,
         pos: p.body.pos,
         vel: p.body.vel,
         crouching: p.body.crouching,
@@ -391,12 +412,14 @@ export function createSession() {
   }
 
   /** Гость повторяет мир хоста. selfId — свой персонаж: его движение не перетираем. */
-  function mirror(snap, selfId) {
+  function mirror(snap, selfId, { keepCar = false } = {}) {
     Object.assign(home.data, snap.home);
     for (const door of world.doors.list) door.open = Boolean(snap.doors[door.def.id]);
     items.state.nextId = snap.items.nextId;
     items.state.dropped.splice(0, items.state.dropped.length, ...snap.items.dropped);
-    car.sync(snap.car);
+    // Водитель ведёт машину сам: от хоста берём всё, кроме её движения.
+    const { x, y, z, yaw, speed, steer, roll } = car.state;
+    car.sync(keepCar ? { ...snap.car, x, y, z, yaw, speed, steer, roll } : snap.car);
     Object.assign(monster.pos, snap.monster.pos);
     const { pos, ...rest } = snap.monster;
     Object.assign(monster, rest);
@@ -411,6 +434,7 @@ export function createSession() {
         players.set(s.id, p);
       }
       p.color = s.color;
+      p.ack = s.ack;
       p.inventory = s.inventory;
       Object.assign(p.vitals, { health: s.health, state: s.state, downLeft: s.downLeft, safe: s.safe });
       // Своё положение берём у хоста только после переноса (машина, перезапуск).
@@ -429,7 +453,7 @@ export function createSession() {
     return {
       id, color, online: true, remote: true, body: createPlayer(world.spawn),
       look: { yaw: 0, pitch: 0 }, vitals: createVitals(), inventory: { slots: [], held: null },
-      drive: { throttle: 0, steer: 0 }, epoch: 0,
+      drive: { throttle: 0, steer: 0 }, epoch: 0, ack: 0,
     };
   }
 
@@ -468,6 +492,6 @@ export function createSession() {
   return {
     world, home, car, monster, director, items, players,
     addPlayer, removePlayer, prompt, act, giveTarget, step, stepLocal, setRemote,
-    snapshot, mirror, drain, restart, clear, online, emit,
+    snapshot, mirror, predict, drain, restart, clear, online, emit,
   };
 }

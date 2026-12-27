@@ -2,5 +2,6 @@
   "appId": "com.ivangames.nightfall",
   "appName": "NIGHTFALL",
   "webDir": "dist",
-  "backgroundColor": "#05070a"
+  "backgroundColor": "#05070a",
+  "loggingBehavior": "none"
 }

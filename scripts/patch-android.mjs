@@ -51,7 +51,7 @@ public class MainActivity extends BridgeActivity {
 
 // Модуль игры по Wi-Fi и разрешения для него (все обычные, без запроса у игрока).
 cpSync('resources/android/java', 'android/app/src/main/java/com/ivangames/nightfall', { recursive: true });
-const permissions = ['INTERNET', 'ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE', 'CHANGE_WIFI_MULTICAST_STATE'];
+const permissions = ['INTERNET', 'ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE', 'CHANGE_WIFI_MULTICAST_STATE', 'WAKE_LOCK'];
 let patched = readFileSync(manifest, 'utf8');
 for (const name of permissions) {
   const line = `<uses-permission android:name="android.permission.${name}" />`;
