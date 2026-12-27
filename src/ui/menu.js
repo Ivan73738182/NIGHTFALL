@@ -1,4 +1,5 @@
 // Главное меню, слоты, пауза и настройки. Только отображает и сообщает о нажатиях.
+import { PLAYER_COLORS } from '../player/colors.js';
 import { QUALITY } from '../settings.js';
 
 const two = (n) => String(n).padStart(2, '0');
@@ -32,6 +33,7 @@ export function createMenu(actions) {
     screens.forEach((s) => { s.hidden = s.dataset.screen !== name; });
     if (name === 'slots') renderSlots();
     if (name === 'settings') renderSettings();
+    if (name === 'character') renderSwatches();
   }
 
   function button(text, className, onClick) {
@@ -83,6 +85,24 @@ export function createMenu(actions) {
     }
   }
 
+  function renderSwatches() {
+    const { color } = actions.settings();
+    [...$('#swatches').children].forEach((b, i) => {
+      b.classList.toggle('on', i === color);
+      b.setAttribute('aria-checked', String(i === color));
+    });
+  }
+
+  $('#swatches').append(...PLAYER_COLORS.map((c, i) => {
+    const b = button(c.name, 'swatch', () => {
+      actions.change('color', i);
+      renderSwatches();
+    });
+    b.setAttribute('role', 'radio');
+    b.style.setProperty('--tint', c.hex);
+    return b;
+  }));
+
   $('#quality-choices').append(...Object.entries(QUALITY).map(([value, q]) => {
     const b = document.createElement('button');
     b.dataset.value = value;
@@ -109,6 +129,8 @@ export function createMenu(actions) {
   on('#menu-play', () => show('slots'));
   on('#menu-settings', () => { back = 'main'; show('settings'); });
   on('#slots-back', () => show('main'));
+  on('#menu-character', () => show('character'));
+  on('#character-back', () => show('main'));
   on('#pause-resume', () => actions.resume());
   on('#pause-save', () => actions.save());
   on('#pause-settings', () => { back = 'pause'; show('settings'); });

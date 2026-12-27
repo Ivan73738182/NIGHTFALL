@@ -95,5 +95,5 @@ test('настройки сохраняются и не выходят за пр
   const store = memory();
   assert.equal(loadSettings(store).quality, 'high');
   saveSettings(store, normalize({ sensitivity: 9, sfx: -1, quality: 'low', fps: 30, showFps: true }));
-  assert.deepEqual(loadSettings(store), { sensitivity: 2, sfx: 0, music: 0.7, quality: 'low', fps: 30, showFps: true });
+  assert.deepEqual(loadSettings(store), { sensitivity: 2, sfx: 0, music: 0.7, quality: 'low', fps: 30, showFps: true, color: 0 });
 });

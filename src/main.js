@@ -22,6 +22,7 @@ import { heldItem, indexOfKind, ITEMS, moveItem, selectSlot, toggleTorch } from 
 import { createItemViews } from './items/views.js';
 import { createItemWorld } from './items/world.js';
 import { createHands } from './player/hands.js';
+import { createAvatar } from './player/avatar.js';
 import { createInventoryUI } from './ui/inventory.js';
 import { createAmbience } from './audio/ambience.js';
 import { createMonster } from './monster/brain.js';
@@ -107,6 +108,7 @@ const updateHands = createHands(camera);
 const syncItems = createItemViews(scene);
 const carView = createCarView(scene);
 const syncPrints = createPrintsView(scene, world.groundAt);
+const preview = createAvatar(scene); // персонаж на экране «Персонаж»
 const torchButton = document.querySelector('#btn-light');
 controls.onLight(() => {
   if (vitals.state !== 'alive') return;
@@ -394,6 +396,7 @@ function setMode(next) {
 }
 
 function play(index) {
+  preview.show(false);
   const existing = slots.read('solo', index);
   restart();
   slot = index;
@@ -457,6 +460,9 @@ const menu = createMenu({
   },
 });
 
+// Где стоит персонаж в меню: перед калиткой, дом за спиной.
+const STAGE = { x: 0.6, z: 0.4 };
+
 document.querySelector('#btn-pause').addEventListener('click', pause);
 restartButton.addEventListener('click', save);
 // Свернули или закрыли игру — сохраняемся.
@@ -471,14 +477,26 @@ const menuHome = {
 
 function renderMenu(now, dt) {
   const t = now / 1000;
-  camera.position.set(1 + Math.sin(t * 0.07) * 3, 3, 1.2);
-  camera.lookAt(-4.5, 2.6, -14);
+  const dressing = menu.current() === 'character';
+  preview.show(dressing);
+  if (dressing) {
+    const ground = world.groundAt(STAGE.x, STAGE.z);
+    camera.position.set(STAGE.x - 0.75, ground + 1.2, STAGE.z + 2.3);
+    camera.lookAt(STAGE.x - 0.75, ground + 0.95, STAGE.z);
+    preview.setColor(settings.color);
+    preview.root.position.set(STAGE.x, ground, STAGE.z);
+    preview.root.rotation.y = Math.PI + Math.sin(t * 0.6) * 0.75; // показываем с боков
+    preview.update({ speed: 0 }, dt);
+  } else {
+    camera.position.set(1 + Math.sin(t * 0.07) * 3, 3, 1.2);
+    camera.lookAt(-4.5, 2.6, -14);
+  }
   monsterModel.update({ state: 'away', yaw: 0 }, monster.pos, dt);
   monsterModel.silhouette(null, 0, player.pos, dt);
   syncPrints(director.data.prints);
   carView.update(car.state, car.state);
   syncItems(items.state.dropped, menuHome.data.docked);
-  torchLight.intensity = 0;
+  torchLight.intensity = dressing ? 9 : 0; // мягкая подсветка персонажа
   updateHands(null, dt, player, 1);
   updateScene(t, dt, camera, menuHome);
   ambience.menu(dt);

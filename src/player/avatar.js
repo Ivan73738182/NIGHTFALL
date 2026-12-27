@@ -1,0 +1,133 @@
+// Персонаж игрока: одна общая модель, четыре материала с разным цветом свечения.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { PLAYER } from '../config.js';
+import { PLAYER_COLORS } from './colors.js';
+import { poseFor, stepPhase } from './pose.js';
+
+const HEIGHT = PLAYER.standHeight;
+const HIP = -0.04; // в координатах модели: ступни −0.5, макушка 0.5
+const PIVOTS = {
+  Torso: [0, HIP, 0],
+  Head: [0, 0.285, 0],
+  ArmL: [0, 0.245, -0.1],
+  ArmR: [0, 0.245, 0.1],
+  LegL: [0, HIP, -0.045],
+  LegR: [0, HIP, 0.045],
+};
+
+let loading = null;
+const materials = new Map();
+
+function load() {
+  loading ??= new Promise((resolve, reject) => {
+    new GLTFLoader().load('./models/player.glb', (gltf) => {
+      const parts = {};
+      gltf.scene.traverse((node) => {
+        if (node.isMesh) parts[node.name] = node;
+      });
+      resolve(parts);
+    }, undefined, reject);
+  });
+  return loading;
+}
+
+/**
+ * Голубые пиксели исходной текстуры (полосы, глаза, ромб) перекрашиваются в цвет игрока.
+ * Чёрная основа не меняется, текстуры общие для всех четырёх материалов.
+ */
+function materialFor(source, color) {
+  if (materials.has(color)) return materials.get(color);
+  const material = source.clone();
+  material.metalness = 0; // без карты окружения металл выглядит чёрным
+  const tint = { value: new THREE.Color(PLAYER_COLORS[color].hex) };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTint = tint;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uTint;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float chroma = diffuseColor.b - diffuseColor.r;
+        float accent = smoothstep(0.08, 0.3, chroma / (diffuseColor.b + 0.015))
+          * smoothstep(0.012, 0.05, chroma);
+        float shine = max(diffuseColor.g, diffuseColor.b);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uTint * shine, accent);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += uTint * shine * accent * 0.9;`);
+  };
+  material.customProgramCacheKey = () => 'player-accent';
+  materials.set(color, material);
+  return material;
+}
+
+export function createAvatar(scene, colorIndex = 0) {
+  const root = new THREE.Group(); // позиция — под ногами, yaw 0 — лицом в −Z
+  const body = new THREE.Group(); // координаты модели
+  body.rotation.y = Math.PI / 2;
+  body.scale.setScalar(HEIGHT);
+  root.add(body);
+  root.visible = false;
+  scene.add(root);
+
+  const feet = new THREE.Group(); // ось падения
+  const hips = new THREE.Group();
+  const upper = new THREE.Group();
+  body.add(feet);
+  feet.add(hips);
+  hips.add(upper);
+
+  const joints = {};
+  const meshes = [];
+  let source = null;
+  let color = colorIndex;
+  let phase = 0;
+  let time = 0;
+  let wanted = false;
+
+  load().then((parts) => {
+    for (const [name, pivot] of Object.entries(PIVOTS)) {
+      const mesh = parts[name].clone(); // геометрия общая
+      source ??= parts[name].material;
+      mesh.material = materialFor(source, color);
+      mesh.position.set(-pivot[0], -pivot[1], -pivot[2]);
+      const joint = new THREE.Group();
+      joint.add(mesh);
+      const leg = name.startsWith('Leg');
+      // Координаты суставов — относительно таза.
+      joint.position.set(pivot[0], pivot[1] - HIP, pivot[2]);
+      (leg ? hips : upper).add(joint);
+      joints[name] = joint;
+      meshes.push(mesh);
+    }
+    root.visible = wanted;
+  }).catch((error) => console.error('Не удалось загрузить персонажа', error));
+
+  return {
+    root,
+    setColor(next) {
+      if (next === color) return;
+      color = next;
+      for (const mesh of meshes) mesh.material = materialFor(source, color);
+    },
+    show(on) {
+      wanted = on;
+      root.visible = on && meshes.length > 0;
+    },
+    /** state: { speed, crouching, seated, downed } */
+    update(state, dt) {
+      if (!meshes.length) return;
+      time += dt;
+      phase = stepPhase(phase, state.speed ?? 0, dt);
+      const p = poseFor(state, phase, time);
+      // feet стоит на полу; лёжа приподнимаем на толщину спины.
+      feet.position.y = 0.12 * p.lie;
+      feet.rotation.z = p.lie * (Math.PI / 2);
+      hips.position.y = HIP + 0.5 - p.drop;
+      upper.rotation.z = -p.lean;
+      joints.Head.rotation.z = -p.head;
+      joints.ArmL.rotation.z = p.armL;
+      joints.ArmR.rotation.z = p.armR;
+      joints.LegL.rotation.z = p.legL;
+      joints.LegR.rotation.z = p.legR;
+    },
+  };
+}
