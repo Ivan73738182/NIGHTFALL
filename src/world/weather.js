@@ -19,13 +19,20 @@ export function createRain() {
   lines.visible = false;
   const wrap = (v, center) => center + ((((v - center) % AREA) + AREA * 1.5) % AREA) - AREA / 2;
 
+  let count = DROPS;
+
   return {
     object: lines,
+    setCount(next) {
+      count = Math.min(DROPS, next);
+      geometry.setDrawRange(0, count * 2);
+    },
     update(dt, weather, camera) {
       lines.visible = (weather === 'rain' || weather === 'storm') && camera.position.y > -0.5;
       if (!lines.visible) return;
       const speed = weather === 'storm' ? 16 : 11;
-      drops.forEach((d, i) => {
+      for (let i = 0; i < count; i++) {
+        const d = drops[i];
         d.y -= speed * dt;
         if (d.y < 0) d.y += HEIGHT;
         const x = wrap(d.x, camera.position.x);
@@ -33,7 +40,7 @@ export function createRain() {
         const covered = inSafeZone(x, z) && d.y < 8;
         const y = covered ? -10 : d.y;
         positions.set([x, y, z, x + 0.03, y + 0.35, z], i * 6);
-      });
+      }
       geometry.attributes.position.needsUpdate = true;
     },
   };

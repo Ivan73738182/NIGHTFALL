@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { detailed } from '../world/detail.js';
 import { CLIP_SPEED } from './config.js';
 
 export function createMonsterModel(scene) {
@@ -28,7 +29,8 @@ export function createMonsterModel(scene) {
     gltf.scene.traverse((node) => {
       if (!node.isMesh) return;
       node.frustumCulled = false;
-      const material = node.material;
+      const material = detailed(node.material);
+      node.material = material;
       material.metalness = 0; // без карты окружения металл выглядит чёрным
       material.emissive.set(0xffffff);
       material.emissiveMap = material.map;

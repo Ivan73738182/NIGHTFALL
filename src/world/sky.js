@@ -69,6 +69,11 @@ export function createSky() {
 
   return {
     object: group,
+    /** cloudCount — сколько облаков; купол сжимается, чтобы помещаться в дальность камеры. */
+    setDetail(cloudCount, far) {
+      clouds.forEach((c, i) => { c.s.visible = i < cloudCount; });
+      group.scale.setScalar(Math.min(1, (far - 2) / 66));
+    },
     update(dt, hour, weather, camera, skyColor) {
       group.position.copy(camera.position);
       amount += (cover[weather] - amount) * Math.min(1, dt * 0.3);

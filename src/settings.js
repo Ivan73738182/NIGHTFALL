@@ -1,14 +1,11 @@
 // Настройки игры: хранятся отдельно от сохранений.
 import { isColor } from './player/colors.js';
+import { QUALITY, recommended } from './quality.js';
 
 export const DEFAULTS = {
   sensitivity: 1, sfx: 0.8, music: 0.7, quality: 'high', fps: 60, showFps: false, color: 0, controls: 'touch',
 };
-export const QUALITY = {
-  low: { name: 'Низкое', pixelRatio: 0.85, shadows: false, grass: false },
-  medium: { name: 'Среднее', pixelRatio: 1.15, shadows: true, grass: true },
-  high: { name: 'Высокое', pixelRatio: 1.5, shadows: true, grass: true },
-};
+export { QUALITY };
 const KEY = 'nightfall.settings';
 const clamp = (v, a, b, fallback) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : fallback);
 
@@ -26,11 +23,13 @@ export function normalize(raw = {}) {
   };
 }
 
-export function loadSettings(storage) {
+/** memory — память телефона в ГБ: при первом запуске по ней выбирается качество. */
+export function loadSettings(storage, memory) {
+  const first = memory === undefined ? {} : { quality: recommended(memory) };
   try {
-    return normalize(JSON.parse(storage.getItem(KEY)) ?? {});
+    return normalize(JSON.parse(storage.getItem(KEY)) ?? first);
   } catch {
-    return normalize();
+    return normalize(first);
   }
 }
 

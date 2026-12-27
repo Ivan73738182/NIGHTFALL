@@ -8,6 +8,7 @@ import { createAvatar } from '../player/avatar.js';
 export function createRemotes(scene) {
   const views = new Map(); // id → { avatar }
   const lights = [];
+  let maxLights = 3;
 
   // Прожекторов ровно столько, сколько товарищей: каждый лишний отнимает FPS.
   // Шейдеры пересобираются только когда кто-то входит или выходит.
@@ -33,6 +34,10 @@ export function createRemotes(scene) {
   }
 
   return {
+    /** Сколько фонариков товарищей освещают мир (зависит от качества). */
+    setMaxLights(count) {
+      maxLights = count;
+    },
     /** Комната закрыта: убираем свет и персонажей. */
     disable() {
       setLights(0);
@@ -46,7 +51,11 @@ export function createRemotes(scene) {
       let lit = 0;
       for (const v of views.values()) v.avatar.show(false);
       const team = [...session.players.values()].filter((p) => p.id !== selfId && p.online);
-      setLights(team.length);
+      setLights(Math.min(team.length, maxLights));
+      // Если света меньше, чем друзей, он достаётся ближайшим.
+      const mine = session.players.get(selfId)?.body.pos;
+      const gap = (p) => (mine ? Math.hypot(p.body.pos.x - mine.x, p.body.pos.z - mine.z) : 0);
+      team.sort((a, b) => gap(a) - gap(b));
       for (const p of team) {
         const v = view(p.id, p.color);
         const seat = session.car.state.seats.indexOf(p.id);

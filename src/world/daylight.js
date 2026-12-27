@@ -16,8 +16,13 @@ export function createDaylight(scene, hemi, sun, renderer) {
   const sky = new THREE.Color();
   let flash = 0;
   let dim = 1;
+  let fogMin = 0;
 
   return {
+    /** Плотнее туман — можно ближе обрезать горизонт, и край не виден. */
+    setFogMin(value) {
+      fogMin = value;
+    },
     flash() {
       flash = 1;
     },
@@ -35,7 +40,7 @@ export function createDaylight(scene, hemi, sun, renderer) {
       const bolt = flash * (0.5 + 0.5 * Math.sin(flash * 25));
       scene.background.copy(sky).lerp(SKY_DAY, bolt * 0.7);
       scene.fog.color.copy(scene.background);
-      scene.fog.density = THREE.MathUtils.lerp(0.042, 0.018, up) + (1 - dim) * 0.015;
+      scene.fog.density = Math.max(fogMin, THREE.MathUtils.lerp(0.042, 0.018, up) + (1 - dim) * 0.015);
       hemi.color.copy(SKY_NIGHT).lerp(SKY_DAY, up);
       hemi.intensity = THREE.MathUtils.lerp(3.2, 2.6, up) * THREE.MathUtils.lerp(1, dim, up * 0.6) + bolt * 6;
       sun.color.setHex(0xa9c1ff).lerp(SKY_DAY, up);

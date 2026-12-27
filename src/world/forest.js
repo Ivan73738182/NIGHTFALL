@@ -94,6 +94,7 @@ export function createForest() {
   const stone = new THREE.MeshLambertMaterial({ color: 0x747a80, flatShading: true });
 
   // Деревья: вблизи детальные, дальше 24 м упрощённые (LOD).
+  const trees = [];
   const near = [woodGeometry(1, 7, 8), woodGeometry(2, 7, 8), woodGeometry(3, 7, 16)];
   const far = [woodGeometry(1, 4, 0), woodGeometry(2, 4, 0), woodGeometry(3, 4, 4)];
   const crowns = [[crownGeometry(5, 9), crownGeometry(2, 5)], [crownGeometry(4, 8), crownGeometry(2, 5)]];
@@ -117,10 +118,12 @@ export function createForest() {
       lod.addLevel(detail, level * 24, 0.1);
     });
     group.add(lod);
+    trees.push(lod);
   }
 
   // Трава и ветки видны только рядом.
-  const small = []; // трава и ветки: на низком качестве выключаются
+  const small = []; // трава и ветки
+  const thinned = { grass: [], bushes: [] }; // их можно проредить
   const blade = new THREE.ConeGeometry(0.035, 0.4, 3, 1, true).translate(0, 0.2, 0);
   const tuft = mergeGeometries([-0.5, 0, 0.5].map((a, i) =>
     blade.clone().rotateZ(a).rotateY(i * 2.1)));
@@ -132,7 +135,9 @@ export function createForest() {
     for (const { cx, cz, items } of chunks(list)) {
       const lod = new THREE.LOD();
       lod.position.set(cx, 0, cz);
-      lod.addLevel(instanced(geometry, material, items, cx, cz, place), 0);
+      const mesh = instanced(geometry, material, items, cx, cz, place);
+      if (list === GRASS) thinned.grass.push({ mesh, total: items.length });
+      lod.addLevel(mesh, 0);
       lod.addLevel(new THREE.Object3D(), distance, 0.1);
       group.add(lod);
       small.push(lod);
@@ -145,6 +150,7 @@ export function createForest() {
     const mesh = instanced(bush, leaves, items, cx, cz);
     mesh.position.set(cx, 0, cz);
     group.add(mesh);
+    thinned.bushes.push({ mesh, total: items.length });
   }
   const rocks = instanced(rock, stone, ROCKS, 0, 0, (d, r) => { d.position.y += r.scale * 0.15; });
   rocks.castShadow = rocks.receiveShadow = true;
@@ -163,8 +169,13 @@ export function createForest() {
   return {
     object: group,
     update: (t) => { time.value = t; },
-    setDetail(on) {
-      for (const lod of small) lod.visible = on;
+    /** grass, bushes — доля 0…1; treeDetail — ближе скольких метров деревья подробные. */
+    setDetail({ grass, bushes, treeDetail }) {
+      for (const lod of small) lod.visible = grass > 0;
+      for (const [list, part] of [[thinned.grass, grass], [thinned.bushes, bushes]]) {
+        for (const { mesh, total } of list) mesh.count = Math.round(total * part);
+      }
+      for (const lod of trees) lod.levels[1].distance = treeDetail;
     },
   };
 }

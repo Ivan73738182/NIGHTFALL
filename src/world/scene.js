@@ -37,10 +37,15 @@ export function createScene(world, renderer) {
     scene,
     flash: daylight.flash,
     refresh: daylight.refresh,
-    setQuality({ shadows, grass }) {
-      forest.setDetail(grass);
-      if (renderer.shadowMap.enabled === shadows) return;
-      renderer.shadowMap.enabled = shadows;
+    setQuality(q) {
+      forest.setDetail(q);
+      lighting.setLamps(q.lamps);
+      lighting.setShadows(q.shadows);
+      updateFog.setCount(q.mist);
+      sky.setDetail(q.clouds, q.far);
+      rain.setCount(q.rain);
+      daylight.setFogMin(q.fogMin);
+      renderer.shadowMap.enabled = q.shadows > 0;
       renderer.shadowMap.needsUpdate = true;
       scene.traverse((node) => {
         for (const material of [node.material].flat()) if (material) material.needsUpdate = true;
@@ -54,7 +59,7 @@ export function createScene(world, renderer) {
       updateFog(t, camera);
       daylight.update(dt, home.data.time, home.data.weather);
       sky.update(dt, home.data.time, home.data.weather, camera, scene.background);
-      lighting.setPower(on);
+      lighting.setPower(on, camera.position);
       // Внутри дома небо почти не светит: без ламп по-настоящему темно.
       const { x, y, z } = camera.position;
       const inside = inSafeZone(x, z) ? (on ? 0.75 : 0.38) * (y < 0 ? 0.7 : 1) : 1;

@@ -39,7 +39,11 @@ export function createMenu(actions) {
       $('#slots-title').textContent = kind === 'lan' ? 'Комната: выбери слот' : 'Одиночная игра';
       renderSlots();
     }
-    if (name === 'settings') renderSettings();
+    if (name === 'settings') {
+      renderSettings();
+      // Посреди игры не перезагружаем: пропало бы несохранённое.
+      $('#restart-now').hidden = back === 'pause';
+    }
     if (name === 'character') renderSwatches();
   }
 
@@ -112,6 +116,7 @@ export function createMenu(actions) {
     return b;
   }));
 
+  $('#restart-now').addEventListener('click', () => window.location.reload());
   $('#quality-choices').append(...Object.entries(QUALITY).map(([value, q]) => {
     const b = document.createElement('button');
     b.dataset.value = value;
@@ -175,6 +180,11 @@ export function createMenu(actions) {
   return {
     show,
     current: () => current,
+    /** Пояснение под качеством и нужна ли перезагрузка. */
+    quality(hint, restart) {
+      $('#quality-help').textContent = hint;
+      $('#restart-note').hidden = !restart;
+    },
     room(ip, info) {
       rooms.set(ip, info);
       renderRooms();

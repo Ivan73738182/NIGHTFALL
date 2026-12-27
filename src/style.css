@@ -578,6 +578,13 @@ html, body {
 /* мышь и клавиатура: сенсорные кнопки не нужны, обзор перетаскиванием — на весь экран */
 #keys-help { font-size: 11px; line-height: 1.6; color: #8d9bb4; }
 #keys-help[hidden] { display: none; }
+#quality-help, #restart-note { margin: -2px 0 4px; font: 400 11px/1.5 system-ui, sans-serif; color: #8d9ab4; }
+#restart-note { color: #e8c884; }
+#restart-note[hidden], #restart-now[hidden] { display: none; }
+#restart-now {
+  margin-left: 6px; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid rgba(232, 200, 132, 0.5); background: none; color: inherit; font: 600 11px system-ui, sans-serif;
+}
 #mouse-hint { display: none; }
 #hud.desktop #stick, #hud.desktop #move-zone, #hud.desktop #btn-jump, #hud.desktop #btn-run,
 #hud.desktop #btn-crouch, #hud.desktop #btn-light { display: none; }

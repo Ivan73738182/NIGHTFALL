@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PLAYER } from '../config.js';
 import { createItemModel, worldMaterial } from '../items/models.js';
 import { PLAYER_COLORS } from './colors.js';
+import { detailed } from '../world/detail.js';
 import { mixPose, poseFor, stepPhase } from './pose.js';
 
 const HEIGHT = PLAYER.standHeight;
@@ -21,6 +22,7 @@ const PIVOTS = {
 };
 
 let loading = null;
+let shared = null; // исходный материал, уже приведённый к выбранному качеству
 const materials = new Map();
 
 function load() {
@@ -90,7 +92,7 @@ export function createAvatar(scene, colorIndex = 0) {
   load().then((parts) => {
     for (const [name, pivot] of Object.entries(PIVOTS)) {
       const mesh = parts[name].clone(); // геометрия общая
-      source ??= parts[name].material;
+      source ??= (shared ??= detailed(parts[name].material));
       mesh.material = materialFor(source, color);
       mesh.position.set(-pivot[0], -pivot[1], -pivot[2]);
       const joint = new THREE.Group();

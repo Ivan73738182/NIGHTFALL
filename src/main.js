@@ -4,6 +4,8 @@ import { LOOK, PLAYER, TICK } from './config.js';
 import { apply, applyRoom, capture, captureRoom, playerGame } from './save/snapshot.js';
 import { createSlots } from './save/slots.js';
 import { loadSettings, normalize, QUALITY, saveSettings } from './settings.js';
+import { createAutoScale, needsRestart } from './quality.js';
+import { setModelDetail } from './world/detail.js';
 import { createMenu } from './ui/menu.js';
 import { WEATHER } from './home/config.js';
 import { createTouchControls } from './input/touch.js';
@@ -27,9 +29,20 @@ import { createAmbience } from './audio/ambience.js';
 import { createMonsterModel } from './monster/model.js';
 import { createScene } from './world/scene.js';
 
+/** localStorage может быть недоступен — тогда игра работает без сохранений. */
+const storage = {
+  getItem: (k) => window.localStorage.getItem(k),
+  setItem: (k, v) => window.localStorage.setItem(k, v),
+  removeItem: (k) => window.localStorage.removeItem(k),
+};
+let settings = loadSettings(storage, navigator.deviceMemory ?? null);
+const booted = settings.quality; // сглаживание и модели берутся при запуске
+setModelDetail(QUALITY[booted].liteModels);
+const autoScale = createAutoScale();
+
 const renderer = new THREE.WebGLRenderer({
   canvas: document.querySelector('#game'),
-  antialias: true,
+  antialias: QUALITY[booted].antialias,
   powerPreference: 'high-performance',
 });
 
@@ -360,15 +373,8 @@ window.addEventListener('resize', resize);
 resize();
 
 // ——— Меню, настройки и сохранения ———
-/** localStorage может быть недоступен — тогда игра работает без сохранений. */
-const storage = {
-  getItem: (k) => window.localStorage.getItem(k),
-  setItem: (k, v) => window.localStorage.setItem(k, v),
-  removeItem: (k) => window.localStorage.removeItem(k),
-};
 const slots = createSlots(storage);
 const LOOK_BASE = LOOK.sensitivity;
-let settings = loadSettings(storage);
 let mode = 'menu'; // menu | game | paused
 let slot = null;
 let autosaveIn = 60;
@@ -376,13 +382,30 @@ let autosaveIn = 60;
 const fpsLabel = document.querySelector('#fps');
 const pauseNote = document.querySelector('#pause-note');
 
+let applied = null;
+let scale = 1;
+
+/** Разрешение картинки с учётом автоподстройки. */
+function sharpness() {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY[settings.quality].pixelRatio) * scale);
+  resize();
+}
+
 function applySettings() {
   const quality = QUALITY[settings.quality];
   LOOK.sensitivity = LOOK_BASE * settings.sensitivity;
   ambience.setVolumes(settings.sfx, settings.music);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.pixelRatio));
-  setQuality(quality);
-  resize();
+  // Качество пересобирает шейдеры, поэтому только когда оно действительно сменилось.
+  if (settings.quality !== applied) {
+    applied = settings.quality;
+    autoScale.reset();
+    scale = 1;
+    camera.far = quality.far;
+    setQuality(quality);
+    remotes.setMaxLights(quality.friendLights);
+  }
+  sharpness();
+  menu.quality(quality.hint, needsRestart(booted, settings.quality));
   fpsLabel.hidden = !settings.showFps;
   const pc = settings.controls === 'desktop';
   desktop.setEnabled(pc);
@@ -711,7 +734,16 @@ let framesAt = performance.now();
 function countFrame(now) {
   frames += 1;
   if (now - framesAt < 500) return;
-  fpsLabel.textContent = `${Math.round((frames * 1000) / (now - framesAt))} FPS`;
+  const fps = (frames * 1000) / (now - framesAt);
+  fpsLabel.textContent = `${Math.round(fps)} FPS`;
+  // Долгая пауза (свернули игру) — не повод снижать чёткость.
+  if (mode === 'game' && now - framesAt < 1500 && QUALITY[settings.quality].adaptive) {
+    const next = autoScale.sample(fps, settings.fps);
+    if (next !== scale) {
+      scale = next;
+      sharpness();
+    }
+  }
   frames = 0;
   framesAt = now;
 }
