@@ -2,6 +2,7 @@ import { LOOK } from '../config.js';
 
 const STICK_RADIUS = 56;
 const DEAD_ZONE = 0.12;
+const MOUSE_SCALE = 0.55; // мышь проходит больше пикселей, чем палец
 
 /** Сенсорное управление. Отдаёт только команды и ничего не знает о физике. */
 export function createTouchControls(root) {
@@ -13,6 +14,7 @@ export function createTouchControls(root) {
   const held = { run: false, crouch: false, jump: false };
   const move = { x: 0, y: 0 };
   let jumpQueued = false;
+  const keys = { x: 0, y: 0, run: false }; // клавиатура складывается с сенсором
   let stickId = null;
   let origin = null;
   const lookPointers = new Map();
@@ -123,6 +125,24 @@ export function createTouchControls(root) {
   return {
     look,
     release: releaseAll,
+    keys(x, y) {
+      keys.x = x;
+      keys.y = y;
+    },
+    hold(name, on) {
+      if (name === 'run') keys.run = on;
+    },
+    jump() {
+      jumpQueued = true;
+    },
+    toggleCrouch() {
+      this.crouch(!held.crouch);
+    },
+    /** Смещение мыши в пикселях. */
+    turn(dx, dy) {
+      look.yaw -= dx * LOOK.sensitivity * MOUSE_SCALE;
+      look.pitch = Math.max(-LOOK.maxPitch, Math.min(LOOK.maxPitch, look.pitch - dy * LOOK.sensitivity * MOUSE_SCALE));
+    },
     crouch(on) {
       held.crouch = on;
       $('#btn-crouch').classList.toggle('pressed', on);
@@ -148,7 +168,10 @@ export function createTouchControls(root) {
     readCommand() {
       const jump = jumpQueued;
       jumpQueued = false;
-      return { moveX: move.x, moveY: move.y, yaw: look.yaw, run: held.run, crouch: held.crouch, jump };
+      return {
+        moveX: keys.x || move.x, moveY: keys.y || move.y, yaw: look.yaw,
+        run: held.run || keys.run, crouch: held.crouch, jump,
+      };
     },
   };
 }

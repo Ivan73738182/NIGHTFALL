@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LanPlugin.class); // игра по Wi-Fi
+        registerPlugin(MousePlugin.class); // захват мыши
         super.onCreate(savedInstanceState);
         // Пока грузится игра, вокруг не должно быть серых полос.
         getWindow().getDecorView().setBackgroundColor(Color.rgb(5, 7, 10));

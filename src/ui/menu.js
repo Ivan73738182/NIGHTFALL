@@ -91,6 +91,7 @@ export function createMenu(actions) {
     for (const group of root.querySelectorAll('.choices')) {
       for (const b of group.children) b.classList.toggle('on', String(s[group.dataset.key]) === b.dataset.value);
     }
+    $('#keys-help').hidden = s.controls !== 'desktop';
   }
 
   function renderSwatches() {

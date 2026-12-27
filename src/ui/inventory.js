@@ -75,6 +75,8 @@ export function createInventoryUI(actions) {
 
   return {
     close: () => setOpen(false),
+    toggle: () => setOpen(panel.hidden),
+    isOpen: () => !panel.hidden,
     /** friend — рядом есть кому передать вещь. */
     render(inv, friend = false) {
       inventory = inv;

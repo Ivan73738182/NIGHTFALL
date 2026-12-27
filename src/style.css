@@ -574,3 +574,24 @@ html, body {
   font: 600 13px system-ui, sans-serif;
 }
 #bag-give:disabled { opacity: 0.35; }
+
+/* мышь и клавиатура: сенсорные кнопки не нужны, обзор перетаскиванием — на весь экран */
+#keys-help { font-size: 11px; line-height: 1.6; color: #8d9bb4; }
+#keys-help[hidden] { display: none; }
+#mouse-hint { display: none; }
+#hud.desktop #stick, #hud.desktop #move-zone, #hud.desktop #btn-jump, #hud.desktop #btn-run,
+#hud.desktop #btn-crouch, #hud.desktop #btn-light { display: none; }
+#hud.desktop #look-zone { width: 100%; }
+#hud.captured #mouse-hint { visibility: hidden; }
+#hud.desktop #mouse-hint {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 46px;
+  transform: translateX(-50%);
+  font: 500 12px system-ui, sans-serif;
+  color: #9fb0c8;
+  opacity: 0.8;
+  pointer-events: none;
+  white-space: nowrap;
+}

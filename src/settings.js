@@ -2,7 +2,7 @@
 import { isColor } from './player/colors.js';
 
 export const DEFAULTS = {
-  sensitivity: 1, sfx: 0.8, music: 0.7, quality: 'high', fps: 60, showFps: false, color: 0,
+  sensitivity: 1, sfx: 0.8, music: 0.7, quality: 'high', fps: 60, showFps: false, color: 0, controls: 'touch',
 };
 export const QUALITY = {
   low: { name: 'Низкое', pixelRatio: 0.85, shadows: false, grass: false },
@@ -22,6 +22,7 @@ export function normalize(raw = {}) {
     fps: raw.fps === 30 ? 30 : 60,
     showFps: raw.showFps === true,
     color: isColor(raw.color) ? raw.color : DEFAULTS.color,
+    controls: raw.controls === 'desktop' ? 'desktop' : DEFAULTS.controls,
   };
 }
 

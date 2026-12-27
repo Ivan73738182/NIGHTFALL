@@ -36,6 +36,7 @@
       <div id="noise">Тихо</div>
     </div>
     <div id="toast" role="status"></div>
+    <div id="mouse-hint">Щёлкни мышью, чтобы осматриваться</div>
     <ul id="team" hidden></ul>
     <button id="btn-light" class="btn" aria-label="Фонарик">
       <svg viewBox="0 0 24 24"><path d="M7 3h10l-1 6h-8zM8 9h8v12H8zM12 12v3"/></svg>
@@ -128,6 +129,8 @@
     <section data-screen="settings" class="sheet" hidden>
       <header><button id="settings-back" class="back">‹ Назад</button><h2>Настройки</h2></header>
       <div class="options">
+        <div class="row">Управление<div class="choices" data-key="controls"><button data-value="touch">Телефон</button><button data-value="desktop">Мышь и клавиатура</button></div></div>
+        <p id="keys-help" hidden>WASD — ходить · Shift — бег · Пробел — прыжок · C — присесть · E или ЛКМ — действие · F или ПКМ — фонарик · 1–3 и колесо — слоты · Tab — рюкзак · Esc или P — меню</p>
         <label>Чувствительность камеры<span><input type="range" data-key="sensitivity" min="0.4" max="2" step="0.05"><output></output></span></label>
         <label>Громкость звуков<span><input type="range" data-key="sfx" min="0" max="1" step="0.05"><output></output></span></label>
         <label>Музыка и атмосфера<span><input type="range" data-key="music" min="0" max="1" step="0.05"><output></output></span></label>

@@ -7,6 +7,7 @@ import { loadSettings, normalize, QUALITY, saveSettings } from './settings.js';
 import { createMenu } from './ui/menu.js';
 import { WEATHER } from './home/config.js';
 import { createTouchControls } from './input/touch.js';
+import { createDesktopControls } from './input/desktop.js';
 import { createCameraRig } from './player/camera.js';
 import { noiseLabel, VITALS } from './player/vitals.js';
 import { createSession } from './game/session.js';
@@ -116,8 +117,38 @@ function act(action) {
 const torchButton = document.querySelector('#btn-light');
 controls.onLight(() => act({ type: 'torch' }));
 
+const desktop = createDesktopControls(controls, document.querySelector('#hud'), {
+  playing: () => mode === 'game' && !bagUI.isOpen(),
+  use: () => {
+    if (seatIndex() >= 0) act({ type: 'exit' });
+    else if (focused?.run) act({ type: 'use', key: focused.key });
+  },
+  light: () => act({ type: 'torch' }),
+  select: (index) => act({ type: 'select', index }),
+  // Колесо перебирает быстрые слоты.
+  scroll: (step) => {
+    const from = me.inventory.held ?? (step > 0 ? -1 : 3);
+    for (let n = 1; n <= 3; n++) {
+      const index = (from + step * n + 6) % 3;
+      if (me.inventory.slots[index]) return act({ type: 'select', index });
+    }
+    return null;
+  },
+  backpack: () => mode === 'game' && bagUI.toggle(),
+  pause: () => {
+    if (mode === 'game' && bagUI.isOpen()) bagUI.close();
+    else if (mode === 'game') pause();
+    else if (mode === 'paused' && menu.current() === 'pause') resume();
+  },
+  /** Следующий игрок в режиме наблюдения. */
+  next: () => (downedNow() ? spectateNext() : null),
+});
+
 const bagUI = createInventoryUI({
-  open: () => controls.release(),
+  open: () => {
+    controls.release();
+    desktop.release();
+  },
   select: (index) => act({ type: 'select', index }),
   move: (index, to) => act({ type: 'move', index, to }),
   drop: (index) => act({ type: 'drop', index }),
@@ -131,6 +162,7 @@ controls.onUse(() => {
   if (focused?.run) act({ type: 'use', key: focused.key });
 });
 
+
 const exitButton = document.querySelector('#btn-exit');
 exitButton.addEventListener('pointerdown', () => act({ type: 'exit' }));
 
@@ -141,7 +173,8 @@ function updatePrompt() {
   useButton.hidden = !focused;
   if (!focused) return;
   useButton.classList.toggle('info', !focused.run);
-  if (useButton.textContent !== focused.text) useButton.textContent = focused.text;
+  const key = settings.controls === 'desktop' && focused.run ? 'E · ' : '';
+  if (useButton.textContent !== key + focused.text) useButton.textContent = key + focused.text;
 }
 
 // Строка состояния и короткие сообщения.
@@ -248,12 +281,13 @@ let spectating = null; // id игрока, за которым смотрим п
 
 const others = () => [...session.players.values()].filter((p) => p.id !== self && p.online);
 const watchable = () => others().filter((p) => p.vitals.state !== 'dead');
-spectateButton.addEventListener('click', () => {
+function spectateNext() {
   const list = watchable();
   if (!list.length) return;
   const at = list.findIndex((p) => p.id === spectating);
   spectating = list[(at + 1) % list.length].id;
-});
+}
+spectateButton.addEventListener('click', spectateNext);
 
 const clockText = (seconds) => {
   const left = Math.ceil(seconds);
@@ -350,6 +384,9 @@ function applySettings() {
   setQuality(quality);
   resize();
   fpsLabel.hidden = !settings.showFps;
+  const pc = settings.controls === 'desktop';
+  desktop.setEnabled(pc);
+  hud.classList.toggle('desktop', pc);
 }
 
 const settingsColor = () => settings.color;
@@ -368,6 +405,7 @@ function setMode(next) {
   hud.hidden = next !== 'game';
   if (next !== 'game') {
     controls.release();
+    desktop.release();
     bagUI.close();
   }
   if (next === 'menu') downedScreen.hidden = true;
@@ -585,6 +623,11 @@ function pause() {
   menu.show('pause');
 }
 
+function resume() {
+  menu.show(null);
+  setMode('game');
+}
+
 const menu = createMenu({
   lan: lan.available,
   slots: (kind) => slots.list(kind),
@@ -593,10 +636,7 @@ const menu = createMenu({
   find,
   join: joinGame,
   leaveJoin,
-  resume() {
-    menu.show(null);
-    setMode('game');
-  },
+  resume,
   save() {
     pauseNote.textContent = save() ? 'Игра сохранена' : 'Не удалось сохранить';
   },
