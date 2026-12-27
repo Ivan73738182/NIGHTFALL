@@ -44,6 +44,14 @@ public class MainActivity extends BridgeActivity {
 `,
 );
 
+// Номер версии растёт с каждой сборкой, чтобы Android принимал обновление.
+const run = Number(process.env.GITHUB_RUN_NUMBER);
+if (run > 0) {
+  const gradle = 'android/app/build.gradle';
+  const text = readFileSync(gradle, 'utf8');
+  writeFileSync(gradle, text.replace(/versionCode \d+/, `versionCode ${run}`));
+}
+
 // Фирменная иконка и тёмный экран запуска вместо стандартных.
 const res = 'android/app/src/main/res';
 cpSync('resources/android/res', res, { recursive: true });

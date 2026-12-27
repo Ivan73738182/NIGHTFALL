@@ -48,3 +48,7 @@
 
 Меню и настройки — `src/ui/menu.js`, `src/settings.js`. Сохранения — `src/save/` (3 одиночных слота, 5 для LAN).
 Иконка: `python3 scripts/make-icons.py` → `resources/android/res`, в APK копирует `scripts/patch-android.mjs`.
+
+## Подпись APK
+
+Сборка подписывает APK постоянным ключом из секретов репозитория: `KEYSTORE_BASE64` (вывод `base64 -w0` файла ключа), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Сам ключ и пароли в репозиторий не кладутся. Готовый файл — артефакт `NIGHTFALL-apk`.
