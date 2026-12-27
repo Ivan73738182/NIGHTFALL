@@ -60,3 +60,46 @@ export function apply(game, save) {
     crouching: data.player.crouching,
   };
 }
+
+/** Игрок сессии в виде, который понимают capture/apply. */
+export const playerGame = (session, p) => ({
+  home: session.home, world: session.world, items: session.items, car: session.car,
+  monster: session.monster, director: session.director,
+  player: p.body, look: p.look, inventory: p.inventory, vitals: p.vitals,
+});
+
+const personal = (p) => ({
+  pos: p.body.pos, crouching: p.body.crouching, yaw: p.look.yaw, pitch: p.look.pitch,
+  inventory: p.inventory, vitals: p.vitals,
+});
+
+/** Комната LAN: мир, хост и все, кто в ней бывал (roster — их цвета). */
+export function captureRoom(session, roster, hostId = 'me', now = Date.now()) {
+  const save = capture(playerGame(session, session.players.get(hostId)), now);
+  save.world.roster = clone(roster);
+  save.world.others = clone(Object.fromEntries(
+    [...session.players.values()].filter((p) => p.id !== hostId).map((p) => [p.id, personal(p)])));
+  return save;
+}
+
+/** Поверх чистой сессии, где есть только хост. Гости вернутся со своими вещами. */
+export function applyRoom(session, save, hostId = 'me') {
+  const host = session.players.get(hostId);
+  const loaded = apply(playerGame(session, host), save);
+  host.inventory = loaded.inventory;
+  host.vitals = loaded.vitals;
+  // Гости ещё не подключились: их места в машине свободны.
+  const seats = session.car.state.seats;
+  seats.forEach((id, i) => { if (id !== null && id !== hostId) seats[i] = null; });
+  const roster = clone(save.world.roster ?? {});
+  for (const [id, data] of Object.entries(clone(save.world.others ?? {}))) {
+    const p = session.addPlayer(id, roster[id] ?? 1);
+    Object.assign(p.body.pos, data.pos);
+    p.body.crouching = data.crouching;
+    Object.assign(p.look, { yaw: data.yaw, pitch: data.pitch });
+    p.inventory = data.inventory;
+    p.vitals = { ...p.vitals, ...data.vitals };
+    p.online = false;
+  }
+  return roster;
+}

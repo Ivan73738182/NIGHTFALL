@@ -218,8 +218,41 @@ export function createMonster(world, seed = 5) {
     } else goTo(randomPoint(0, 0, HALF_SIZE - 3));
   }
 
+  const NOBODY = {
+    id: null, pos: { x: 999, y: 0, z: 999 }, vel: { x: 0, y: 0, z: 0 }, crouching: true, noise: 0, downed: true,
+  };
+
+  /**
+   * Из нескольких игроков выбирает одного: видимый важнее слышимого, ближний — дальнего.
+   * За текущей целью держится, пока другая не станет заметно выгоднее.
+   */
+  function choose(targets) {
+    const current = targets.find((t) => t.id === m.focus);
+    if (m.state === 'attack' && current) return current;
+    const lamps = world.lamps?.() ?? false;
+    let best = null;
+    let bestScore = Infinity;
+    for (const t of targets) {
+      let score = Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z);
+      if (t.downed) score += 1000;
+      else if (m.state !== 'return' && m.state !== 'away') {
+        const s = sense(m, t, world.boxes, lamps);
+        if (s.seen && !s.indoors) score -= 200;
+        else if (s.seen || s.heard) score -= 100;
+      }
+      if (t === current) score -= 3;
+      if (score < bestScore) {
+        best = t;
+        bestScore = score;
+      }
+    }
+    return best ?? NOBODY;
+  }
+
   /** Один тик. Возвращает 'alert' | 'hit' | 'enraged' | 'appeared' | 'vanished' | null. */
-  m.update = (target, dt) => {
+  m.update = (input, dt) => {
+    const target = Array.isArray(input) ? choose(input) : input;
+    m.focus = target.id ?? null;
     let event = null;
     m.time += dt;
     m.speed = 0;
@@ -254,6 +287,7 @@ export function createMonster(world, seed = 5) {
       notice = 0;
       if (m.state === 'hunt') setState('patrol');
     }
+
 
     if (retreat(dt)) return event;
 

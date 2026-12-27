@@ -36,6 +36,7 @@
       <div id="noise">Тихо</div>
     </div>
     <div id="toast" role="status"></div>
+    <ul id="team" hidden></ul>
     <button id="btn-light" class="btn" aria-label="Фонарик">
       <svg viewBox="0 0 24 24"><path d="M7 3h10l-1 6h-8zM8 9h8v12H8zM12 12v3"/></svg>
     </button>
@@ -70,6 +71,7 @@
       <div id="bag-store" class="grid"></div>
       <footer>
         <p id="bag-hint"></p>
+        <button id="bag-give" hidden>Передать</button>
         <button id="bag-drop">Выбросить</button>
       </footer>
     </div>
@@ -77,6 +79,7 @@
   <div id="downed" role="alert" hidden>
     <strong id="downed-title"></strong>
     <span id="downed-time"></span>
+    <button id="btn-spectate" hidden>Следующий игрок</button>
     <button id="btn-restart" hidden>Начать заново</button>
   </div>
   <div id="menu">
@@ -84,7 +87,7 @@
       <h1>NIGHTFALL</h1>
       <p class="tagline">Доживи до утра</p>
       <button id="menu-play" class="item">Играть</button>
-      <button id="menu-multiplayer" class="item" disabled>Мультиплеер<small>в следующей сборке</small></button>
+      <button id="menu-multiplayer" class="item">Мультиплеер<small id="lan-note"></small></button>
       <button id="menu-character" class="item">Персонаж</button>
       <button id="menu-settings" class="item">Настройки</button>
     </section>
@@ -93,12 +96,29 @@
       <h2>Персонаж</h2>
       <div id="swatches" role="radiogroup" aria-label="Цвет подсветки"></div>
     </section>
+    <section data-screen="lan" class="column" hidden>
+      <button id="lan-back" class="back">‹ Назад</button>
+      <h2>Игра по Wi-Fi</h2>
+      <button id="lan-create" class="item">Создать комнату</button>
+      <button id="lan-find" class="item">Найти игру</button>
+      <p class="hint">Интернет не нужен: все телефоны в одной Wi-Fi сети<br>или подключены к точке доступа одного из них.</p>
+    </section>
+    <section data-screen="join" class="sheet" hidden>
+      <header><button id="join-back" class="back">‹ Назад</button><h2>Найти игру</h2></header>
+      <div id="room-list"></div>
+      <div class="manual">
+        <input id="join-ip" type="text" inputmode="decimal" maxlength="15" placeholder="IP хоста, например 192.168.0.5" autocomplete="off">
+        <button id="join-go">Войти</button>
+      </div>
+      <p id="join-status" role="status"></p>
+    </section>
     <section data-screen="slots" class="sheet" hidden>
-      <header><button id="slots-back" class="back">‹ Назад</button><h2>Одиночная игра</h2></header>
+      <header><button id="slots-back" class="back">‹ Назад</button><h2 id="slots-title">Одиночная игра</h2></header>
       <div id="slot-list"></div>
     </section>
     <section data-screen="pause" class="column" hidden>
-      <h2>Пауза</h2>
+      <h2 id="pause-title">Пауза</h2>
+      <p id="pause-room"></p>
       <button id="pause-resume" class="item">Продолжить</button>
       <button id="pause-save" class="item">Сохранить</button>
       <button id="pause-settings" class="item">Настройки</button>

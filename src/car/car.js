@@ -180,6 +180,11 @@ export function createCar(world) {
     state, boxes, update, nearestSeat, enter, exit, refuel, seatOf, collides,
     /** Точки кузова для дверей: ворота не закроются сквозь машину. */
     bodyPoints: () => [-1.7, -0.9, 0, 0.9, 1.7].map((z) => ({ pos: toWorld(state, 0, z), crouching: false })),
+    /** Гость повторяет машину хоста вместе со скоростью. */
+    sync(next) {
+      Object.assign(state, next);
+      placeBoxes();
+    },
     restore(saved) {
       Object.assign(state, fresh(), saved);
       state.speed = 0;

@@ -1,35 +1,29 @@
 import * as THREE from 'three';
 import './style.css';
-import { LOOK, TICK } from './config.js';
-import { apply, capture } from './save/snapshot.js';
+import { LOOK, PLAYER, TICK } from './config.js';
+import { apply, applyRoom, capture, captureRoom, playerGame } from './save/snapshot.js';
 import { createSlots } from './save/slots.js';
 import { loadSettings, normalize, QUALITY, saveSettings } from './settings.js';
 import { createMenu } from './ui/menu.js';
 import { WEATHER } from './home/config.js';
 import { createTouchControls } from './input/touch.js';
 import { createCameraRig } from './player/camera.js';
-import { createPlayer, stepPlayer } from './player/physics.js';
-import {
-  createVitals, damage, makeNoise, noiseLabel, NOISE, stepVitals, VITALS,
-} from './player/vitals.js';
-import { findInteraction } from './home/interactions.js';
-import { createHome } from './home/state.js';
-import { createCar, EYE, SEATS, toWorld } from './car/car.js';
+import { noiseLabel, VITALS } from './player/vitals.js';
+import { createSession } from './game/session.js';
+import { createClient, createHost, PROTOCOL } from './net/protocol.js';
+import { createLan } from './net/lan.js';
+import { PLAYER_COLORS } from './player/colors.js';
+import { createRemotes } from './world/remotes.js';
+import { EYE, SEATS, toWorld } from './car/car.js';
 import { createCarView } from './world/car.js';
-import { createDirector } from './events/director.js';
 import { createPrintsView } from './events/views.js';
-import { heldItem, indexOfKind, ITEMS, moveItem, selectSlot, toggleTorch } from './items/inventory.js';
+import { heldItem, indexOfKind } from './items/inventory.js';
 import { createItemViews } from './items/views.js';
-import { createItemWorld } from './items/world.js';
 import { createHands } from './player/hands.js';
 import { createAvatar } from './player/avatar.js';
 import { createInventoryUI } from './ui/inventory.js';
 import { createAmbience } from './audio/ambience.js';
-import { createMonster } from './monster/brain.js';
-import { createNav, inSafeZone } from './monster/nav.js';
-import { lineOfSight } from './monster/senses.js';
 import { createMonsterModel } from './monster/model.js';
-import { createWorld } from './world/collision.js';
 import { createScene } from './world/scene.js';
 
 const renderer = new THREE.WebGLRenderer({
@@ -38,19 +32,9 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance',
 });
 
-const world = createWorld();
-const home = createHome();
-world.wards = home.wards;
-world.hour = () => home.data.time;
-world.lamps = home.powered;
-const director = createDirector();
-const car = createCar(world);
-world.carBody = car.bodyPoints;
-world.quietNight = () => director.data.quietNight;
-const items = createItemWorld();
-const CANISTERS = [{ x: 9.25, y: 0.02, z: -14.4 }, { x: 9.25, y: 0.02, z: -15.1 }];
-let inventory = items.loadout();
-CANISTERS.forEach((spot) => items.spawn('fuel', spot));
+// Один мир на всю игру: сцена строится по нему, а состояние меняют соло, хост или гость.
+const session = createSession();
+const { world, home, car, monster, director, items } = session;
 const {
   scene, update: updateScene, flash, refresh: refreshLight, setQuality,
 } = createScene(world, renderer);
@@ -58,45 +42,57 @@ const ambience = createAmbience();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
 const updateCamera = createCameraRig(camera, world.boxes);
 const controls = createTouchControls(document.querySelector('#hud'));
-const player = createPlayer(world.spawn);
-controls.look.yaw = Math.PI / 2; // в начале смотрим на камин
-const previous = { ...player.pos };
-const smooth = { ...player.pos };
-
-const monster = createMonster(world);
-const nav = createNav(world.boxes, world.groundAt);
 const monsterModel = createMonsterModel(scene);
+
+let self = 'me'; // свой id: в гостях — постоянный id телефона
+let net = null;  // null — одиночная игра, { role: 'host' | 'guest', ... }
+let me = null;   // свой персонаж
+const previous = { ...world.spawn };
+const smooth = { ...world.spawn };
 const monsterPrevious = { ...monster.pos };
 const monsterSmooth = { ...monster.pos };
 const carPrevious = { ...car.state };
 const carSmooth = { ...car.state };
-const ME = 'me'; // в LAN здесь будет номер игрока
-const seatIndex = () => car.seatOf(ME);
-let vitals = createVitals();
+const seatIndex = () => car.seatOf(self);
+const downedNow = () => me.vitals.state !== 'alive';
+
+/** Камера и джойстик работают с тем же объектом взгляда, что и мир. */
+function linkSelf() {
+  me = session.players.get(self);
+  if (me.look !== controls.look) {
+    Object.assign(controls.look, me.look);
+    me.look = controls.look;
+  }
+}
+
+/** После загрузки или входа: без плавного доезда от старых позиций. */
+function snapViews() {
+  Object.assign(previous, me.body.pos);
+  Object.assign(smooth, me.body.pos);
+  Object.assign(monsterPrevious, monster.pos);
+  Object.assign(monsterSmooth, monster.pos);
+  Object.assign(carPrevious, car.state);
+  Object.assign(carSmooth, car.state);
+  if (seatIndex() >= 0) {
+    const { yaw, pitch } = controls.look;
+    controls.drive(true);
+    Object.assign(controls.look, { yaw, pitch });
+  }
+  updateCamera.snap(controls.look);
+}
+
+/** Чистый мир с одним своим персонажем. */
+function freshWorld() {
+  controls.drive(false);
+  self = 'me';
+  session.clear();
+  session.addPlayer(self, settingsColor());
+  linkSelf();
+  controls.look.yaw = Math.PI / 2; // в начале смотрим на камин
+  controls.look.pitch = 0;
+}
 const hud = document.querySelector('#hud');
 const downedScreen = document.querySelector('#downed');
-
-function restart() {
-  for (const door of world.doors.list) world.doors.set(door.def.id, false);
-  Object.assign(player, createPlayer(world.spawn));
-  Object.assign(previous, player.pos);
-  controls.look.yaw = Math.PI / 2;
-  controls.look.pitch = 0;
-  controls.stand();
-  vitals = createVitals();
-  home.reset();
-  director.reset();
-  monster.reset();
-  Object.assign(monsterPrevious, monster.pos);
-  items.reset();
-  inventory = items.loadout();
-  CANISTERS.forEach((spot) => items.spawn('fuel', spot));
-  car.reset();
-  Object.assign(carPrevious, car.state);
-  controls.drive(false);
-  bagUI.close();
-  downedScreen.hidden = true;
-}
 
 // Фонарик: один прожектор на камере, всегда в сцене (без перекомпиляции шейдеров).
 const torchLight = new THREE.SpotLight(0xfff1d0, 0, 22, 0.42, 0.55, 1.4);
@@ -109,110 +105,39 @@ const syncItems = createItemViews(scene);
 const carView = createCarView(scene);
 const syncPrints = createPrintsView(scene, world.groundAt);
 const preview = createAvatar(scene); // персонаж на экране «Персонаж»
+const remotes = createRemotes(scene);
+
+/** Действие своего игрока: в гостях его выполняет хост. */
+function act(action) {
+  if (net?.role === 'guest') net.client?.act(action);
+  else session.act(self, action);
+}
+
 const torchButton = document.querySelector('#btn-light');
-controls.onLight(() => {
-  if (vitals.state !== 'alive') return;
-  if (seatIndex() >= 0) {
-    // За рулём кнопка фонарика включает фары.
-    if (seatIndex() === 0) car.state.lights = !car.state.lights;
-    return;
-  }
-  const problem = toggleTorch(inventory);
-  if (problem) say(problem);
-});
+controls.onLight(() => act({ type: 'torch' }));
 
 const bagUI = createInventoryUI({
   open: () => controls.release(),
-  select: (i) => vitals.state === 'alive' && seatIndex() < 0 && selectSlot(inventory, i),
-  move: (from, to) => vitals.state === 'alive' && moveItem(inventory, from, to),
-  drop(index) {
-    if (vitals.state !== 'alive' || seatIndex() >= 0) return;
-    items.drop(inventory, index, player.pos, controls.look.yaw, world.boxes, world.groundAt);
-  },
+  select: (index) => act({ type: 'select', index }),
+  move: (index, to) => act({ type: 'move', index, to }),
+  drop: (index) => act({ type: 'drop', index }),
+  give: (index) => act({ type: 'give', index }),
 });
 
-// Взаимодействие: двери и вещи в доме.
+// Взаимодействие: двери, вещи, машина, союзники.
 const useButton = document.querySelector('#btn-use');
 let focused = null;
 controls.onUse(() => {
-  if (!focused?.run || vitals.state !== 'alive') return;
-  focused.run();
+  if (focused?.run) act({ type: 'use', key: focused.key });
 });
-
-function doorAction() {
-  const door = world.doors.target(player.pos, controls.look.yaw);
-  if (!door) return null;
-  const { id, kind } = door.def;
-  return {
-    text: `${door.open ? 'Закрыть' : 'Открыть'} ${kind === 'slide' ? 'ворота' : 'дверь'}`,
-    run: () => {
-      if (!world.doors.toggle(id, [player])) return;
-      ambience.door(world.doors.state()[id]);
-      makeNoise(vitals, NOISE.door);
-      const { axis, at, fixed, y } = door.def;
-      monster.hear(axis === 'x' ? { x: at, y, z: fixed } : { x: fixed, y, z: at });
-    },
-  };
-}
-
-function itemAction() {
-  const entry = items.target(player.pos, controls.look.yaw, world.boxes);
-  if (!entry) return null;
-  const { id, kind } = entry.item;
-  return {
-    text: `Подобрать: ${ITEMS[kind].name}`,
-    run: () => {
-      if (items.pickup(id, inventory) === 'full') say('Инвентарь полон');
-    },
-  };
-}
-
-function sit(seat) {
-  if (!car.enter(seat, ME)) return;
-  controls.drive(true);
-  controls.look.yaw = 0; // в машине взгляд считается от её носа
-  controls.look.pitch = -0.2;
-  inventory.held = null;
-  for (const item of inventory.slots) if (item?.kind === 'torch') item.on = false;
-  Object.assign(player.vel, { x: 0, y: 0, z: 0 });
-}
-
-function leave(force = false) {
-  const worldYaw = car.state.yaw + controls.look.yaw;
-  const spot = car.exit(ME, force);
-  if (!spot) return false;
-  Object.assign(player.pos, spot);
-  Object.assign(previous, spot);
-  player.crouching = false;
-  controls.look.yaw = worldYaw;
-  controls.drive(false);
-  updateCamera.snap(controls.look);
-  return true;
-}
 
 const exitButton = document.querySelector('#btn-exit');
-exitButton.addEventListener('pointerdown', () => {
-  if (vitals.state === 'alive' && !leave()) say('Здесь не выйти');
-});
-
-function carAction() {
-  const near = Math.hypot(player.pos.x - car.state.x, player.pos.z - car.state.z) < 2.9;
-  if (near && heldItem(inventory)?.kind === 'fuel') {
-    if (car.state.fuel > 99) return { text: 'Бак полон' };
-    return { text: `Заправить · бак ${Math.floor(car.state.fuel)}%`, run: () => car.refuel(inventory) };
-  }
-  const seat = car.nearestSeat(player.pos);
-  return seat < 0 ? null : { text: SEATS[seat].name, run: () => sit(seat) };
-}
+exitButton.addEventListener('pointerdown', () => act({ type: 'exit' }));
 
 function updatePrompt() {
   const seated = seatIndex() >= 0;
-  exitButton.hidden = !seated || Math.abs(car.state.speed) > 1.5;
-  focused = vitals.state !== 'alive' || seated ? null
-    : itemAction()
-      ?? carAction()
-      ?? findInteraction(home, inventory, player.pos, controls.look.yaw, items.create)
-      ?? doorAction();
+  exitButton.hidden = !seated || Math.abs(car.state.speed) > 1.5 || downedNow();
+  focused = session.prompt(self);
   useButton.hidden = !focused;
   if (!focused) return;
   useButton.classList.toggle('info', !focused.run);
@@ -253,23 +178,30 @@ function batteryText(d) {
 
 const warmthOverlay = document.querySelector('#warmth');
 
-function updateEvents(dt) {
-  const ctx = {
-    hour: home.data.time,
-    night: home.data.night,
-    pos: player.pos,
-    yaw: controls.look.yaw,
-    indoors: inSafeZone(player.pos.x, player.pos.z),
-    powered: home.powered(),
-    monster: monster.state === 'away' ? null : monster.pos,
-    isFreeAt: nav.isFreeAt,
-    canSee: (x, z) => lineOfSight(
-      { x: player.pos.x, y: player.pos.y + 1.6, z: player.pos.z },
-      { x, y: world.groundAt(x, z) + 1.8, z }, world.boxes),
-  };
-  for (const event of director.update(dt, ctx)) {
-    if (event.type === 'prints') say(MESSAGES.prints);
-    else ambience.scare(event.type, event.at, camera.position);
+/** События мира для этого телефона: надписи, звуки, переносы. */
+function handle(events) {
+  for (const e of events) {
+    if (e.to && e.to !== self) continue;
+    if (e.type === 'say') say(e.text);
+    else if (e.type === 'home') {
+      say(MESSAGES[e.name]);
+      if (e.name === 'morning') autosaveIn = 0; // новый день — сохраняемся
+    } else if (e.type === 'thunder') {
+      flash();
+      ambience.thunder();
+    } else if (e.type === 'scare') ambience.scare(e.kind, e.at, camera.position);
+    else if (e.type === 'door') ambience.door(e.open);
+    else if (e.type === 'appeared') Object.assign(monsterPrevious, monster.pos);
+    else if (e.type === 'down') {
+      bagUI.close();
+      controls.stand();
+    } else if (e.type === 'teleport') {
+      controls.drive(e.seat >= 0);
+      controls.stand();
+      Object.assign(controls.look, { yaw: e.yaw, pitch: e.pitch });
+      Object.assign(previous, me.body.pos);
+      updateCamera.snap(controls.look);
+    } else if (e.type === 'restart') bagUI.close();
   }
 }
 
@@ -287,7 +219,7 @@ function updateDash() {
 
 function updateStatus(dt) {
   updateDash();
-  warmthOverlay.style.opacity = home.warmth(player.pos).toFixed(2);
+  warmthOverlay.style.opacity = home.warmth(me.body.pos).toFixed(2);
   const d = home.data;
   const hours = String(Math.floor(d.time)).padStart(2, '0');
   const minutes = String(Math.floor((d.time % 1) * 6) * 10).padStart(2, '0');
@@ -295,14 +227,15 @@ function updateStatus(dt) {
   const text = `${cycle} · ${hours}:${minutes} · ${WEATHER[d.weather].name}` +
     ` · Аккумулятор ${batteryText(d)}`;
   if (statusBar.textContent !== text) statusBar.textContent = text;
-  const held = heldItem(inventory);
+  const held = heldItem(me.inventory);
   const lit = held?.kind === 'torch' && held.on;
   const seat = seatIndex();
-  torchButton.disabled = seat < 0 ? indexOfKind(inventory, 'torch') < 0 : seat !== 0;
+  torchButton.disabled = downedNow() || (seat < 0 ? indexOfKind(me.inventory, 'torch') < 0 : seat !== 0);
   torchButton.classList.toggle('on', seat < 0 ? lit : car.state.lights);
   torchLight.intensity = lit ? 30 * Math.min(1, 0.35 + held.charge / 30) : 0;
   if ((toastTime -= dt) <= 0) toast.classList.remove('show');
   updateVitals();
+  updateTeam();
 }
 
 const bars = ['health', 'stamina', 'torch'].map((n) => document.querySelector(`#bar-${n}`));
@@ -310,9 +243,25 @@ const noiseText = document.querySelector('#noise');
 const downedTitle = document.querySelector('#downed-title');
 const downedTime = document.querySelector('#downed-time');
 const restartButton = document.querySelector('#btn-restart');
-restartButton.addEventListener('click', restart);
+const spectateButton = document.querySelector('#btn-spectate');
+let spectating = null; // id игрока, за которым смотрим после своей смерти
+
+const others = () => [...session.players.values()].filter((p) => p.id !== self && p.online);
+const watchable = () => others().filter((p) => p.vitals.state !== 'dead');
+spectateButton.addEventListener('click', () => {
+  const list = watchable();
+  if (!list.length) return;
+  const at = list.findIndex((p) => p.id === spectating);
+  spectating = list[(at + 1) % list.length].id;
+});
+
+const clockText = (seconds) => {
+  const left = Math.ceil(seconds);
+  return `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+};
 
 function updateVitals() {
+  const { vitals, inventory } = me;
   const torchSlot = indexOfKind(inventory, 'torch');
   const charge = torchSlot < 0 ? 0 : inventory.slots[torchSlot].charge;
   [vitals.health, vitals.stamina, charge].forEach((value, i) => {
@@ -328,13 +277,44 @@ function updateVitals() {
 
   downedScreen.hidden = vitals.state === 'alive';
   hud.classList.toggle('down', vitals.state !== 'alive');
-  if (vitals.state === 'alive') return;
   const dead = vitals.state === 'dead';
-  downedTitle.textContent = dead ? 'ТЫ НЕ ДОЖИЛ ДО УТРА' : 'ТЫ УПАЛ';
-  const left = Math.ceil(vitals.downLeft);
-  downedTime.textContent = dead ? `Ночь ${home.data.night}`
-    : `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
-  restartButton.hidden = !dead;
+  const list = dead && net ? watchable() : [];
+  if (!list.some((p) => p.id === spectating)) spectating = list[0]?.id ?? null;
+  downedScreen.classList.toggle('spectate', list.length > 0);
+  spectateButton.hidden = list.length < 2;
+  if (vitals.state === 'alive') return;
+  if (list.length) {
+    const watched = list.find((p) => p.id === spectating);
+    downedTitle.textContent = 'ТЫ НЕ ДОЖИЛ · НАБЛЮДЕНИЕ';
+    downedTime.textContent = `${PLAYER_COLORS[watched.color].name} игрок`;
+  } else {
+    downedTitle.textContent = dead ? (net ? 'НИКТО НЕ ДОЖИЛ ДО УТРА' : 'ТЫ НЕ ДОЖИЛ ДО УТРА') : 'ТЫ УПАЛ';
+    downedTime.textContent = dead ? `Ночь ${home.data.night}`
+      : `${clockText(vitals.downLeft)}${net && others().length ? ' · ждите помощи' : ''}`;
+  }
+  // В комнате ночь перезапускает только хост и только когда не осталось никого.
+  restartButton.hidden = !dead || list.length > 0 || net?.role === 'guest';
+}
+
+const team = document.querySelector('#team');
+let teamText = '';
+
+function updateTeam() {
+  const rows = net ? others().map((p) => ({
+    color: PLAYER_COLORS[p.color].hex,
+    text: p.vitals.state === 'dead' ? 'погиб'
+      : p.vitals.state === 'downed' ? `лежит ${clockText(p.vitals.downLeft)}` : `${p.vitals.health} HP`,
+  })) : [];
+  team.hidden = !rows.length;
+  const next = JSON.stringify(rows);
+  if (next === teamText) return;
+  teamText = next;
+  team.replaceChildren(...rows.map((row) => {
+    const li = document.createElement('li');
+    li.textContent = row.text;
+    li.style.setProperty('--tint', row.color);
+    return li;
+  }));
 }
 
 function resize() {
@@ -372,15 +352,15 @@ function applySettings() {
   fpsLabel.hidden = !settings.showFps;
 }
 
-const gameState = () => ({
-  home, world, items, car, monster, director, player, look: controls.look, inventory, vitals,
-});
+const settingsColor = () => settings.color;
 
-/** Сохраняет идущую игру в её слот. */
+/** Сохраняет идущую игру в её слот. Гость не сохраняет: мир принадлежит хосту. */
 function save() {
-  if (slot === null || mode === 'menu') return false;
+  if (slot === null || mode === 'menu' || net?.role === 'guest') return false;
   autosaveIn = 60;
-  return slots.write('solo', slot, capture(gameState()));
+  return net
+    ? slots.write('lan', slot, captureRoom(session, net.roster, self))
+    : slots.write('solo', slot, capture(playerGame(session, me)));
 }
 
 function setMode(next) {
@@ -395,35 +375,204 @@ function setMode(next) {
   refreshLight();
 }
 
-function play(index) {
+function startGame() {
   preview.show(false);
-  const existing = slots.read('solo', index);
-  restart();
-  slot = index;
-  if (existing && !existing.damaged) {
-    try {
-      const loaded = apply(gameState(), existing);
-      inventory = loaded.inventory;
-      vitals = loaded.vitals;
-      controls.crouch(loaded.crouching);
-    } catch (error) {
-      console.error('Сохранение повреждено', error);
-      restart();
-      slot = null; // чужой слот не перезаписываем
-      return;
-    }
-    Object.assign(previous, player.pos);
-    Object.assign(monsterPrevious, monster.pos);
-    Object.assign(carPrevious, car.state);
-    if (seatIndex() >= 0) {
-      const { yaw, pitch } = controls.look;
-      controls.drive(true);
-      Object.assign(controls.look, { yaw, pitch });
-    }
-    updateCamera.snap(controls.look);
-  } else updateCamera.snap(controls.look);
   menu.show(null);
+  snapViews();
   setMode('game');
+}
+
+/** Новая или сохранённая игра. false — сохранение не читается. */
+function load(kind, index) {
+  const existing = slots.read(kind, index);
+  freshWorld();
+  slot = index;
+  if (!existing || existing.damaged) return { me: settings.color };
+  try {
+    if (kind === 'lan') {
+      const roster = applyRoom(session, existing, self);
+      linkSelf();
+      roster[self] = settings.color;
+      me.color = settings.color;
+      return roster;
+    }
+    const loaded = apply(playerGame(session, me), existing);
+    me.inventory = loaded.inventory;
+    me.vitals = loaded.vitals;
+    controls.crouch(loaded.crouching);
+  } catch (error) {
+    console.error('Сохранение повреждено', error);
+    slot = null; // чужой слот не перезаписываем
+    return null;
+  }
+  return { me: settings.color };
+}
+
+// ——— Игра по Wi-Fi ———
+const lan = createLan();
+let myIps = [];
+let roomRefresh = 0;
+let joining = 0;
+
+/** Постоянный id телефона: по нему хост узнаёт вернувшегося игрока. */
+function playerId() {
+  const key = 'nightfall.playerId';
+  let id = null;
+  try {
+    id = storage.getItem(key);
+  } catch { /* без памяти id будет временным */ }
+  if (!id) {
+    id = `p-${Math.random().toString(36).slice(2, 12)}`;
+    try {
+      storage.setItem(key, id);
+    } catch { /* см. выше */ }
+  }
+  return id;
+}
+
+const roomInfo = () => JSON.stringify({ v: PROTOCOL, night: home.data.night, players: session.online().length });
+
+function roomText() {
+  const where = net.role === 'host'
+    ? myIps.length ? `IP комнаты: ${myIps.join(' или ')}` : 'Нет Wi-Fi: включите сеть или точку доступа'
+    : `Подключено к ${net.ip}`;
+  return `${where} · игроков ${session.online().length}/4`;
+}
+
+async function hostGame(index) {
+  const roster = load('lan', index);
+  if (!roster) return;
+  try {
+    myIps = await lan.host(roomInfo());
+  } catch (error) {
+    console.error(error);
+    slot = null;
+    menu.show('lan');
+    return;
+  }
+  const host = createHost({ session, roster, selfId: self, transport: lan.transport });
+  net = { role: 'host', host, roster };
+  lan.on({
+    message: (peer, data) => host.message(peer, data),
+    peer: (peer, open) => { if (!open) host.closed(peer); },
+  });
+  remotes.enable();
+  startGame();
+  save();
+  say(myIps.length ? `Комната открыта · IP ${myIps[0]}` : 'Нет Wi-Fi: друзья не смогут подключиться');
+}
+
+/** Уйти из комнаты и вернуться в меню. reason — что пошло не так. */
+function leaveNet(reason) {
+  joining += 1;
+  const old = net;
+  if (!old) return;
+  if (old.role === 'host') {
+    save();
+    old.host.close();
+  } else old.client?.close();
+  net = null;
+  lan.on({});
+  lan.stop();
+  remotes.disable();
+  slot = null;
+  freshWorld();
+  setMode('menu');
+  if (reason) {
+    menu.show('join');
+    menu.joinStatus(reason);
+  } else menu.show('main');
+}
+
+async function joinGame(ip) {
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) return menu.joinStatus('IP выглядит так: 192.168.0.5');
+  leaveJoin();
+  const attempt = joining;
+  menu.joinStatus(`Подключаюсь к ${ip}…`);
+  const connection = { role: 'guest', ip, client: null };
+  let failed = null;
+  const fail = (reason) => {
+    failed = reason;
+    if (attempt !== joining) return;
+    if (net === connection) leaveNet(reason);
+    else {
+      joining += 1;
+      lan.stop();
+      menu.joinStatus(reason);
+    }
+  };
+  lan.on({
+    message: (_, data) => connection.client?.message(data),
+    peer: (_, open) => { if (!open) fail('Связь с хостом потеряна'); },
+  });
+  try {
+    await lan.join(ip);
+  } catch {
+    return fail('Нет ответа. Проверьте IP и что телефоны в одной сети');
+  }
+  if (attempt !== joining || failed) return;
+  const id = playerId();
+  connection.client = createClient({
+    session,
+    id,
+    color: settings.color,
+    transport: { send: (_, data) => lan.transport.send('host', data) },
+    on: {
+      welcome() {
+        net = connection;
+        self = id;
+        me = null;
+        linkSelf();
+        slot = null;
+        remotes.enable();
+        startGame();
+        say('Ты в комнате');
+      },
+      events: handle,
+      rejected: fail,
+    },
+  });
+  connection.client.start();
+  setTimeout(() => {
+    if (attempt === joining && net !== connection) fail('Хост не отвечает');
+  }, 6000);
+}
+
+/** Отменить поиск или незаконченное подключение. */
+function leaveJoin() {
+  joining += 1;
+  if (!net) {
+    lan.on({ room: foundRoom });
+    lan.stop();
+  }
+}
+
+function foundRoom(ip, text) {
+  let info = {};
+  try {
+    info = JSON.parse(text);
+  } catch { /* комната без описания */ }
+  menu.room(ip, info);
+}
+
+let searching = 0;
+function find() {
+  lan.on({ room: foundRoom });
+  clearInterval(searching);
+  let tries = 0;
+  const look = () => {
+    if (menu.current() !== 'join') return clearInterval(searching);
+    lan.discover();
+    if (++tries > 2 && !menu.hasRooms()) menu.joinStatus('Комнат не видно. Можно ввести IP хоста вручную');
+  };
+  searching = setInterval(look, 2000);
+  lan.discover();
+}
+
+function play(kind, index) {
+  if (kind === 'lan') return hostGame(index);
+  if (!load('solo', index)) return;
+  startGame();
   save();
 }
 
@@ -432,13 +581,18 @@ function pause() {
   setMode('paused');
   save();
   pauseNote.textContent = '';
+  menu.pauseRoom(net ? roomText() : '', net?.role !== 'guest');
   menu.show('pause');
 }
 
 const menu = createMenu({
-  slots: () => slots.list('solo'),
+  lan: lan.available,
+  slots: (kind) => slots.list(kind),
   play,
-  remove: (index) => slots.remove('solo', index),
+  remove: (kind, index) => slots.remove(kind, index),
+  find,
+  join: joinGame,
+  leaveJoin,
   resume() {
     menu.show(null);
     setMode('game');
@@ -447,6 +601,7 @@ const menu = createMenu({
     pauseNote.textContent = save() ? 'Игра сохранена' : 'Не удалось сохранить';
   },
   exit() {
+    if (net) return leaveNet();
     save();
     slot = null;
     setMode('menu');
@@ -464,9 +619,19 @@ const menu = createMenu({
 const STAGE = { x: 0.6, z: 0.4 };
 
 document.querySelector('#btn-pause').addEventListener('click', pause);
-restartButton.addEventListener('click', save);
-// Свернули или закрыли игру — сохраняемся.
-document.addEventListener('visibilitychange', () => document.hidden && pause());
+restartButton.addEventListener('click', () => {
+  session.restart();
+  const events = session.drain();
+  handle(events);
+  net?.host?.publish(events);
+  save();
+});
+// Свернули игру: одиночная встаёт на паузу, хост сохраняет комнату.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (net) save();
+  else pause();
+});
 window.addEventListener('pagehide', save);
 
 // Фон меню: настоящий дом в вечернем лесу.
@@ -492,12 +657,12 @@ function renderMenu(now, dt) {
     camera.lookAt(-4.5, 2.6, -14);
   }
   monsterModel.update({ state: 'away', yaw: 0 }, monster.pos, dt);
-  monsterModel.silhouette(null, 0, player.pos, dt);
+  monsterModel.silhouette(null, 0, me.body.pos, dt);
   syncPrints(director.data.prints);
   carView.update(car.state, car.state);
-  syncItems(items.state.dropped, menuHome.data.docked);
+  syncItems([], menuHome.data.docked);
   torchLight.intensity = dressing ? 9 : 0; // мягкая подсветка персонажа
-  updateHands(null, dt, player, 1);
+  updateHands(null, dt, me.body, 1);
   updateScene(t, dt, camera, menuHome);
   ambience.menu(dt);
 }
@@ -526,6 +691,56 @@ function finishLoading() {
   loading.classList.add('done');
 }
 
+const IDLE = { moveX: 0, moveY: 0, yaw: 0, run: false, crouch: false, jump: false };
+const spectator = { yaw: 0, pitch: 0, pos: null };
+
+/** Глаза того, за кем наблюдаем. */
+function spectate(target, dt) {
+  const seat = car.state.seats.indexOf(target.id);
+  const base = seat >= 0 ? toWorld(carSmooth, SEATS[seat].x, SEATS[seat].z) : target.body.pos;
+  const height = seat >= 0 ? EYE : target.vitals.state === 'downed' ? 0.35
+    : target.body.crouching ? PLAYER.crouchEye : PLAYER.standEye;
+  const yaw = target.look.yaw + (seat >= 0 ? carSmooth.yaw : 0);
+  const goal = { x: base.x, y: base.y + height, z: base.z };
+  if (!spectator.pos || Math.hypot(goal.x - spectator.pos.x, goal.z - spectator.pos.z) > 3) {
+    Object.assign(spectator, { pos: goal, yaw, pitch: target.look.pitch });
+  }
+  const k = 1 - Math.exp(-14 * dt);
+  for (const axis of ['x', 'y', 'z']) spectator.pos[axis] += (goal[axis] - spectator.pos[axis]) * k;
+  spectator.yaw += Math.atan2(Math.sin(yaw - spectator.yaw), Math.cos(yaw - spectator.yaw)) * k;
+  spectator.pitch += (target.look.pitch - spectator.pitch) * k;
+  camera.position.set(spectator.pos.x, spectator.pos.y, spectator.pos.z);
+  camera.rotation.set(spectator.pitch, spectator.yaw, 0);
+}
+
+function tick(command) {
+  const guest = net?.role === 'guest';
+  Object.assign(previous, me.body.pos);
+  if (guest) {
+    // Двери и своё движение считаем на месте, остальной мир приходит от хоста.
+    world.doors.update(TICK, seatIndex() >= 0 ? car.bodyPoints() : [me.body, ...car.bodyPoints()]);
+    session.stepLocal(self, command, TICK);
+    const drive = seatIndex() === 0 && !downedNow()
+      ? { throttle: command.moveY, steer: command.moveX } : { throttle: 0, steer: 0 };
+    net.client.tick(TICK, drive);
+    return;
+  }
+  Object.assign(monsterPrevious, monster.pos);
+  Object.assign(carPrevious, car.state);
+  session.step(TICK, { [self]: command });
+  const events = session.drain();
+  handle(events);
+  if (net) {
+    net.host.publish(events);
+    net.host.tick(TICK);
+    if ((roomRefresh -= TICK) <= 0) {
+      roomRefresh = 2;
+      lan.setInfo(roomInfo());
+      if (mode === 'paused') menu.pauseRoom(roomText(), true);
+    }
+  }
+}
+
 // Физика идёт с фиксированным шагом, картинка интерполируется между тиками.
 renderer.setAnimationLoop((now) => {
   // Ограничение кадров: бережёт батарею и греет меньше.
@@ -534,95 +749,60 @@ renderer.setAnimationLoop((now) => {
   last = now;
   countFrame(now);
   finishLoading();
-  if (mode !== 'game') {
+  // В комнате мир не останавливается, пока открыто меню.
+  if (mode !== 'game' && !net) {
     if (mode === 'menu') renderMenu(now, dt);
     renderer.render(scene, camera);
     return;
   }
-  if ((autosaveIn -= dt) <= 0) save();
+  if (net?.role !== 'guest' && (autosaveIn -= dt) <= 0) save();
   accumulator += dt;
   while (accumulator >= TICK) {
-    Object.assign(previous, player.pos);
-    Object.assign(monsterPrevious, monster.pos);
-    Object.assign(carPrevious, car.state);
-    const command = controls.readCommand();
-    // Мир живёт своей жизнью, даже когда игрок пойман.
-    const torches = inventory.slots.filter((i) => i?.kind === 'torch');
-    for (const event of home.update(TICK, torches)) {
-      if (event === 'thunder') {
-        flash();
-        ambience.thunder();
-      } else say(MESSAGES[event]);
-      if (event === 'morning') autosaveIn = 0; // новый день — сохраняемся
-      // Каждое утро в гараже появляется канистра, если запас кончился.
-      if (event === 'morning' && !items.state.dropped.some((d) => d.item.kind === 'fuel')) {
-        items.spawn('fuel', CANISTERS[0]);
-      }
-    }
-    const seated = seatIndex() >= 0;
-    world.doors.update(TICK, seated ? car.bodyPoints() : [player, ...car.bodyPoints()]);
-    car.update(TICK, seatIndex() === 0 ? { throttle: command.moveY, steer: command.moveX } : {},
-      monster.state === 'away' ? [] : [{ x: monster.pos.x, z: monster.pos.z, r: 0.5 }]);
-    const allowed = stepVitals(vitals, command, player, TICK);
-    if (seated) {
-      const at = toWorld(car.state, SEATS[seatIndex()].x, SEATS[seatIndex()].z);
-      Object.assign(player.pos, at);
-      // Мотор слышно: стоящий — тише, едущий — далеко.
-      vitals.noise = car.state.fuel > 0 && car.state.seats[0] !== null ? (car.state.speed ? 20 : 9) : 0;
-    } else stepPlayer(player, allowed, TICK, world.boxes, world.groundAt);
-    const speed = seated ? car.state.speed : 0;
-    const target = {
-      pos: player.pos,
-      vel: seated ? { x: -Math.sin(car.state.yaw) * speed, y: 0, z: -Math.cos(car.state.yaw) * speed } : player.vel,
-      crouching: !seated && player.crouching,
-      noise: vitals.noise, downed: vitals.state !== 'alive',
-      light: seated ? car.state.lights : Boolean(heldItem(inventory)?.on),
-      shielded: seated && Math.abs(speed) > 2, // на ходу не достать
-    };
-    const action = monster.update(target, TICK);
-    if (action === 'enraged') say(MESSAGES.enraged);
-    if (action === 'appeared') Object.assign(monsterPrevious, monster.pos);
-    updateEvents(TICK);
-    // Разозлённый после рассвета валит с одного удара.
-    const power = monster.enraged ? VITALS.maxHealth : VITALS.hitDamage;
-    if (action === 'hit' && damage(vitals, power) && vitals.state === 'downed') {
-      inventory.held = null;
-      for (const item of inventory.slots) if (item?.kind === 'torch') item.on = false;
-      bagUI.close();
-      controls.stand();
-      if (seatIndex() >= 0) leave(true); // выпал из машины
-    }
+    tick(mode === 'game' ? controls.readCommand() : { ...IDLE, yaw: controls.look.yaw });
     accumulator -= TICK;
   }
+  const guest = net?.role === 'guest';
   const a = accumulator / TICK;
+  // Чужое у гостя приходит 15 раз в секунду — догоняем плавно.
+  const k = 1 - Math.exp(-14 * dt);
   for (const axis of ['x', 'y', 'z']) {
-    smooth[axis] = previous[axis] + (player.pos[axis] - previous[axis]) * a;
-    monsterSmooth[axis] = monsterPrevious[axis] + (monster.pos[axis] - monsterPrevious[axis]) * a;
+    smooth[axis] = previous[axis] + (me.body.pos[axis] - previous[axis]) * a;
+    monsterSmooth[axis] = guest
+      ? monsterSmooth[axis] + (monster.pos[axis] - monsterSmooth[axis]) * k
+      : monsterPrevious[axis] + (monster.pos[axis] - monsterPrevious[axis]) * a;
+  }
+  for (const key of ['x', 'y', 'z', 'yaw']) {
+    carSmooth[key] = guest
+      ? carSmooth[key] + (car.state[key] - carSmooth[key]) * k
+      : carPrevious[key] + (car.state[key] - carPrevious[key]) * a;
   }
   monsterModel.update(monster, monsterSmooth, dt);
   const spot = director.data.silhouette;
-  monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, player.pos, dt);
+  monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, me.body.pos, dt);
   syncPrints(director.data.prints);
-  for (const key of ['x', 'y', 'z', 'yaw']) carSmooth[key] = carPrevious[key] + (car.state[key] - carPrevious[key]) * a;
   carView.update(carSmooth, car.state);
   updatePrompt();
-  if (seatIndex() >= 0) {
+  const watched = me.vitals.state === 'dead' && spectating ? session.players.get(spectating) : null;
+  if (watched) spectate(watched, dt);
+  else if (seatIndex() >= 0) {
     const seatPose = SEATS[seatIndex()];
     const eye = toWorld(carSmooth, seatPose.x, seatPose.z - 0.04, EYE);
     camera.position.set(eye.x, eye.y, eye.z);
     camera.rotation.set(controls.look.pitch, carSmooth.yaw + controls.look.yaw, 0);
-  } else updateCamera(player, smooth, controls.look, dt, vitals.state !== 'alive');
+  } else updateCamera(me.body, smooth, controls.look, dt, downedNow());
+  if (net) remotes.update(session, self, carSmooth, dt, watched?.id ?? null);
   updateStatus(dt);
-  bagUI.render(inventory);
+  bagUI.render(me.inventory, Boolean(session.giveTarget(self)));
   syncItems(items.state.dropped, home.data.docked);
-  const held = seatIndex() >= 0 ? null : heldItem(inventory);
+  const held = seatIndex() >= 0 ? null : heldItem(me.inventory);
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
-  updateHands(vitals.state === 'alive' ? held : null, dt, player, glow);
+  updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);
   updateScene(now / 1000, dt, camera, home, director.data.flicker);
   ambience.update(dt, camera.position, home);
   renderer.render(scene, camera);
 });
 
 applySettings();
+freshWorld();
 hud.hidden = true;
 menu.show('main');

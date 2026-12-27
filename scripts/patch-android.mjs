@@ -23,6 +23,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(LanPlugin.class); // игра по Wi-Fi
         super.onCreate(savedInstanceState);
         // Пока грузится игра, вокруг не должно быть серых полос.
         getWindow().getDecorView().setBackgroundColor(Color.rgb(5, 7, 10));
@@ -46,6 +47,18 @@ public class MainActivity extends BridgeActivity {
 }
 `,
 );
+
+// Модуль игры по Wi-Fi и разрешения для него (все обычные, без запроса у игрока).
+cpSync('resources/android/java', 'android/app/src/main/java/com/ivangames/nightfall', { recursive: true });
+const permissions = ['INTERNET', 'ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE', 'CHANGE_WIFI_MULTICAST_STATE'];
+let patched = readFileSync(manifest, 'utf8');
+for (const name of permissions) {
+  const line = `<uses-permission android:name="android.permission.${name}" />`;
+  if (!patched.includes(`android.permission.${name}"`)) {
+    patched = patched.replace('</manifest>', `    ${line}\n</manifest>`);
+  }
+}
+writeFileSync(manifest, patched);
 
 // Номер версии растёт с каждой сборкой, чтобы Android принимал обновление.
 const run = Number(process.env.GITHUB_RUN_NUMBER);

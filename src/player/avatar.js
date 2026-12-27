@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PLAYER } from '../config.js';
+import { createItemModel, worldMaterial } from '../items/models.js';
 import { PLAYER_COLORS } from './colors.js';
 import { poseFor, stepPhase } from './pose.js';
 
@@ -101,8 +102,23 @@ export function createAvatar(scene, colorIndex = 0) {
     root.visible = wanted;
   }).catch((error) => console.error('Не удалось загрузить персонажа', error));
 
+  const holder = new THREE.Group(); // предмет в правой руке
+  holder.position.set(0.04, -0.33, 0.1);
+  let held = null;
+
   return {
     root,
+    hold(kind) {
+      if (kind === held || !joints.ArmR) return;
+      held = kind;
+      holder.clear();
+      if (!kind) return;
+      const model = createItemModel(kind, worldMaterial);
+      model.rotation.y = -Math.PI / 2; // носом вперёд
+      model.scale.setScalar((kind === 'torch' ? 1 : 0.8) / HEIGHT);
+      holder.add(model);
+      joints.ArmR.add(holder);
+    },
     setColor(next) {
       if (next === color) return;
       color = next;
@@ -126,6 +142,7 @@ export function createAvatar(scene, colorIndex = 0) {
       joints.Head.rotation.z = -p.head;
       joints.ArmL.rotation.z = p.armL;
       joints.ArmR.rotation.z = p.armR;
+      holder.rotation.z = -p.armR; // предмет держится ровно
       joints.LegL.rotation.z = p.legL;
       joints.LegR.rotation.z = p.legR;
     },

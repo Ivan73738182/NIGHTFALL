@@ -1,0 +1,473 @@
+// Игровой мир на одного–четырёх игроков. Без Three.js и без сети.
+// Одиночная игра и хост выполняют step() и act(); гость только повторяет снимки хоста
+// и сам двигает своего персонажа (stepLocal).
+import { createCar, SEATS, toWorld } from '../car/car.js';
+import { createDirector } from '../events/director.js';
+import { findInteraction } from '../home/interactions.js';
+import { createHome } from '../home/state.js';
+import { heldItem, ITEMS, moveItem, selectSlot, toggleTorch } from '../items/inventory.js';
+import { createItemWorld, giveItem, HAND_REACH, reviveAlly } from '../items/world.js';
+import { createMonster } from '../monster/brain.js';
+import { createNav, inSafeZone } from '../monster/nav.js';
+import { lineOfSight } from '../monster/senses.js';
+import { createPlayer, stepPlayer } from '../player/physics.js';
+import { createVitals, damage, makeNoise, NOISE, stepVitals, VITALS } from '../player/vitals.js';
+import { createWorld } from '../world/collision.js';
+
+export const MAX_PLAYERS = 4;
+export const CANISTERS = [{ x: 9.25, y: 0.02, z: -14.4 }, { x: 9.25, y: 0.02, z: -15.1 }];
+const IDLE = { moveX: 0, moveY: 0, yaw: 0, run: false, crouch: false, jump: false };
+const copy = (v) => JSON.parse(JSON.stringify(v));
+
+export function createSession() {
+  const world = createWorld();
+  const home = createHome();
+  world.wards = home.wards;
+  world.hour = () => home.data.time;
+  world.lamps = home.powered;
+  const director = createDirector();
+  const car = createCar(world);
+  world.carBody = car.bodyPoints;
+  world.quietNight = () => director.data.quietNight;
+  const items = createItemWorld();
+  const monster = createMonster(world);
+  const nav = createNav(world.boxes, world.groundAt);
+  const players = new Map();
+  let outbox = []; // события для экранов и звука: { type, to?, ... }
+  let witness = 0; // чьими глазами director выбирает следующее событие
+
+  const emit = (type, data = {}) => outbox.push({ type, ...data });
+  const say = (text, to) => emit('say', { text, to });
+  const online = () => [...players.values()].filter((p) => p.online);
+  const seatOf = (p) => car.seatOf(p.id);
+  const actors = () => online().filter((p) => seatOf(p) < 0 && p.vitals.state !== 'dead').map((p) => p.body);
+
+  function newPlayer(id, color) {
+    return {
+      id,
+      color,
+      online: true,
+      remote: false,
+      body: createPlayer(world.spawn),
+      look: { yaw: Math.PI / 2, pitch: 0 }, // в начале смотрим на камин
+      vitals: createVitals(),
+      inventory: items.loadout(),
+      drive: { throttle: 0, steer: 0 },
+      epoch: 0, // растёт при каждом переносе игрока, чтобы отбросить старые пакеты гостя
+    };
+  }
+
+  /** Новый или вернувшийся игрок: вещи и здоровье сохраняются за его id. */
+  function addPlayer(id, color) {
+    let p = players.get(id);
+    if (p) {
+      p.online = true;
+      p.color = color;
+      p.epoch += 1;
+    } else {
+      p = newPlayer(id, color);
+      players.set(id, p);
+    }
+    return p;
+  }
+
+  function removePlayer(id) {
+    const p = players.get(id);
+    if (!p) return;
+    if (seatOf(p) >= 0) leaveCar(p, true);
+    p.online = false;
+    p.drive = { throttle: 0, steer: 0 };
+  }
+
+  const teleport = (p) => {
+    p.epoch += 1;
+    emit('teleport', { to: p.id, pos: { ...p.body.pos }, yaw: p.look.yaw, pitch: p.look.pitch, seat: seatOf(p), epoch: p.epoch });
+  };
+
+  function sit(p, seat) {
+    if (!car.enter(seat, p.id)) return;
+    p.look.yaw = 0; // в машине взгляд считается от её носа
+    p.look.pitch = -0.2;
+    p.inventory.held = null;
+    for (const item of p.inventory.slots) if (item?.kind === 'torch') item.on = false;
+    Object.assign(p.body.vel, { x: 0, y: 0, z: 0 });
+    p.body.crouching = false;
+    Object.assign(p.body.pos, toWorld(car.state, SEATS[seat].x, SEATS[seat].z));
+    teleport(p);
+  }
+
+  function leaveCar(p, force = false) {
+    const yaw = car.state.yaw + p.look.yaw;
+    const spot = car.exit(p.id, force)
+      ?? (force ? (car.state.seats[seatOf(p)] = null, { ...p.body.pos }) : null);
+    if (!spot) return false;
+    Object.assign(p.body.pos, spot);
+    p.body.crouching = false;
+    p.look.yaw = yaw;
+    p.drive = { throttle: 0, steer: 0 };
+    teleport(p);
+    return true;
+  }
+
+  const near = (a, b) => Math.abs(a.body.pos.y - b.body.pos.y) < 1.2
+    && Math.hypot(a.body.pos.x - b.body.pos.x, a.body.pos.z - b.body.pos.z) <= HAND_REACH;
+  const view = (p) => ({ pos: p.body.pos, vitals: p.vitals, inventory: p.inventory });
+
+  /** Кому можно передать вещь: ближайший живой игрок рядом. */
+  function giveTarget(id) {
+    const p = players.get(id);
+    if (!p || p.vitals.state !== 'alive' || seatOf(p) >= 0) return null;
+    return online().find((o) => o !== p && o.vitals.state === 'alive' && seatOf(o) < 0 && near(p, o)) ?? null;
+  }
+
+  /** Что сделает кнопка действия: { key, text, run? } или null. */
+  function prompt(id) {
+    const p = players.get(id);
+    if (!p || p.vitals.state !== 'alive' || seatOf(p) >= 0) return null;
+    const { pos } = p.body;
+    const inv = p.inventory;
+    const { yaw } = p.look;
+
+    const fallen = online().find((o) => o !== p && o.vitals.state === 'downed' && near(p, o));
+    if (fallen) {
+      if (!inv.slots.some((i) => i?.kind === 'medkit')) return { key: 'revive', text: 'Нужна аптечка, чтобы поднять' };
+      return {
+        key: `revive:${fallen.id}`,
+        text: 'Поднять союзника',
+        run: () => {
+          if (!reviveAlly(view(p), view(fallen))) return;
+          say('Тебя подняли. Здоровье 20', fallen.id);
+          say('Союзник снова на ногах', p.id);
+        },
+      };
+    }
+
+    const entry = items.target(pos, yaw, world.boxes);
+    if (entry) {
+      const { item } = entry;
+      return {
+        key: `item:${item.id}`,
+        text: `Подобрать: ${ITEMS[item.kind].name}`,
+        run: () => {
+          if (items.pickup(item.id, inv) === 'full') say('Инвентарь полон', p.id);
+        },
+      };
+    }
+
+    if (Math.hypot(pos.x - car.state.x, pos.z - car.state.z) < 2.9 && heldItem(inv)?.kind === 'fuel') {
+      if (car.state.fuel > 99) return { key: 'tank', text: 'Бак полон' };
+      return { key: 'refuel', text: `Заправить · бак ${Math.floor(car.state.fuel)}%`, run: () => car.refuel(inv) };
+    }
+    const seat = car.nearestSeat(pos);
+    if (seat >= 0) return { key: `seat:${seat}`, text: SEATS[seat].name, run: () => sit(p, seat) };
+
+    const point = findInteraction(home, inv, pos, yaw, items.create);
+    if (point) return { key: `home:${point.id}`, text: point.text, run: point.run };
+
+    const door = world.doors.target(pos, yaw);
+    if (!door) return null;
+    const { id: doorId, kind, axis, at, fixed, y } = door.def;
+    return {
+      key: `door:${doorId}`,
+      text: `${door.open ? 'Закрыть' : 'Открыть'} ${kind === 'slide' ? 'ворота' : 'дверь'}`,
+      run: () => {
+        if (!world.doors.toggle(doorId, actors())) return;
+        emit('door', { open: world.doors.state()[doorId] });
+        makeNoise(p.vitals, NOISE.door);
+        p.doorNoise = 1;
+        monster.hear(axis === 'x' ? { x: at, y, z: fixed } : { x: fixed, y, z: at });
+      },
+    };
+  }
+
+  /**
+   * Действие игрока. { type: 'use', key } | 'torch' | 'select' | 'move' | 'drop' | 'give' | 'exit'
+   */
+  function act(id, action) {
+    const p = players.get(id);
+    if (!p?.online || p.vitals.state !== 'alive') return;
+    const seat = seatOf(p);
+    const inv = p.inventory;
+    const index = Number.isInteger(action.index) ? action.index : -1;
+    switch (action.type) {
+      case 'use': {
+        const found = prompt(id);
+        if (found?.run && found.key === action.key) found.run();
+        break;
+      }
+      case 'torch': {
+        // За рулём кнопка фонарика включает фары.
+        if (seat >= 0) {
+          if (seat === 0) car.state.lights = !car.state.lights;
+          break;
+        }
+        const problem = toggleTorch(inv);
+        if (problem) say(problem, id);
+        break;
+      }
+      case 'select':
+        if (seat < 0) selectSlot(inv, index);
+        break;
+      case 'move':
+        if (Number.isInteger(action.to) && index >= 0) moveItem(inv, index, action.to);
+        break;
+      case 'drop':
+        if (seat < 0 && index >= 0) items.drop(inv, index, p.body.pos, p.look.yaw, world.boxes, world.groundAt);
+        break;
+      case 'give': {
+        const other = giveTarget(id);
+        const item = inv.slots[index];
+        if (other && item && giveItem(view(p), view(other), index)) {
+          say(`Тебе передали: ${ITEMS[item.kind].name}`, other.id);
+          say(`Передано: ${ITEMS[item.kind].name}`, id);
+        }
+        break;
+      }
+      case 'exit':
+        if (seat >= 0 && !leaveCar(p)) say('Здесь не выйти', id);
+        break;
+      default:
+    }
+  }
+
+  /** Движение, выносливость и шум своего персонажа. */
+  function stepLocal(id, command, dt) {
+    const p = players.get(id);
+    if (!p) return;
+    const seat = seatOf(p);
+    const allowed = stepVitals(p.vitals, command, p.body, dt);
+    if (seat >= 0) {
+      Object.assign(p.body.pos, toWorld(car.state, SEATS[seat].x, SEATS[seat].z));
+      // Мотор слышно: стоящий — тише, едущий — далеко.
+      p.vitals.noise = car.state.fuel > 0 && car.state.seats[0] !== null ? (car.state.speed ? 20 : 9) : 0;
+    } else stepPlayer(p.body, allowed, dt, world.boxes, world.groundAt);
+  }
+
+  /** Гость прислал своё положение; здоровье и вещи остаются за хостом. */
+  function setRemote(id, m) {
+    const p = players.get(id);
+    if (!p?.online || m.e !== p.epoch) return;
+    const ok = (v) => Number.isFinite(v?.x) && Number.isFinite(v?.y) && Number.isFinite(v?.z);
+    if (seatOf(p) < 0 && p.vitals.state === 'alive' && ok(m.pos) && ok(m.vel)) {
+      Object.assign(p.body.pos, { x: m.pos.x, y: m.pos.y, z: m.pos.z });
+      Object.assign(p.body.vel, { x: m.vel.x, y: m.vel.y, z: m.vel.z });
+      p.body.crouching = Boolean(m.c);
+      p.body.onGround = Boolean(m.g);
+    }
+    if (Number.isFinite(m.yaw) && Number.isFinite(m.pitch)) {
+      p.look.yaw = m.yaw;
+      p.look.pitch = m.pitch;
+    }
+    const axis = (v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+    p.drive = { throttle: axis(m.drive?.throttle), steer: axis(m.drive?.steer) };
+  }
+
+  function targetOf(p) {
+    const seat = seatOf(p);
+    const speed = seat >= 0 ? car.state.speed : 0;
+    return {
+      id: p.id,
+      pos: p.body.pos,
+      vel: seat >= 0 ? { x: -Math.sin(car.state.yaw) * speed, y: 0, z: -Math.cos(car.state.yaw) * speed } : p.body.vel,
+      crouching: seat < 0 && p.body.crouching,
+      noise: p.vitals.noise,
+      downed: p.vitals.state !== 'alive',
+      light: seat >= 0 ? car.state.lights : Boolean(heldItem(p.inventory)?.on),
+      shielded: seat >= 0 && Math.abs(speed) > 2, // на ходу не достать
+    };
+  }
+
+  function directorContext() {
+    const alive = online().filter((p) => p.vitals.state === 'alive');
+    const p = alive[witness % Math.max(alive.length, 1)] ?? online()[0];
+    if (!p) return null;
+    const { pos } = p.body;
+    return {
+      hour: home.data.time,
+      night: home.data.night,
+      pos,
+      yaw: p.look.yaw + (seatOf(p) >= 0 ? car.state.yaw : 0),
+      indoors: inSafeZone(pos.x, pos.z),
+      powered: home.powered(),
+      monster: monster.state === 'away' ? null : monster.pos,
+      isFreeAt: nav.isFreeAt,
+      canSee: (x, z) => lineOfSight(
+        { x: pos.x, y: pos.y + 1.6, z: pos.z }, { x, y: world.groundAt(x, z) + 1.8, z }, world.boxes),
+    };
+  }
+
+  /** Один тик мира. commands: { id: команда } — только для игроков на этом телефоне. */
+  function step(dt, commands = {}) {
+    const everyone = online();
+    const torches = everyone.flatMap((p) => p.inventory.slots.filter((i) => i?.kind === 'torch'));
+    for (const type of home.update(dt, torches)) {
+      if (type === 'thunder') emit('thunder');
+      else emit('home', { name: type });
+      // Каждое утро в гараже появляется канистра, если запас кончился.
+      if (type === 'morning' && !items.state.dropped.some((d) => d.item.kind === 'fuel')) {
+        items.spawn('fuel', CANISTERS[0]);
+      }
+    }
+    world.doors.update(dt, [...actors(), ...car.bodyPoints()]);
+    const driver = everyone.find((p) => seatOf(p) === 0);
+    const input = !driver ? {} : driver.remote ? driver.drive
+      : { throttle: commands[driver.id]?.moveY ?? 0, steer: commands[driver.id]?.moveX ?? 0 };
+    car.update(dt, input, monster.state === 'away' ? [] : [{ x: monster.pos.x, z: monster.pos.z, r: 0.5 }]);
+
+    for (const p of everyone) {
+      if (!p.remote) stepLocal(p.id, commands[p.id] ?? IDLE, dt);
+      else {
+        // Гость: таймеры здоровья и шум считаем здесь.
+        if (seatOf(p) >= 0) Object.assign(p.body.pos, toWorld(car.state, SEATS[seatOf(p)].x, SEATS[seatOf(p)].z));
+        stepVitals(p.vitals, IDLE, p.body, dt);
+        if (seatOf(p) >= 0) p.vitals.noise = car.state.fuel > 0 && driver ? (car.state.speed ? 20 : 9) : 0;
+      }
+    }
+
+    const targets = everyone.filter((p) => p.vitals.state !== 'dead').map(targetOf);
+    const action = monster.update(targets, dt);
+    if (action === 'enraged') say('Не надо было идти за ним…');
+    if (action === 'appeared') emit('appeared');
+
+    const ctx = directorContext();
+    if (ctx) {
+      for (const event of director.update(dt, ctx)) {
+        if (event.type === 'prints') say('Возле дома чьи-то следы…');
+        else {
+          emit('scare', { kind: event.type, at: event.at });
+          witness += 1;
+        }
+      }
+    }
+
+    const victim = action === 'hit' ? players.get(monster.focus) : null;
+    // Разозлённый после рассвета валит с одного удара.
+    if (victim && damage(victim.vitals, monster.enraged ? VITALS.maxHealth : VITALS.hitDamage)) {
+      if (victim.vitals.state === 'downed') {
+        victim.inventory.held = null;
+        for (const item of victim.inventory.slots) if (item?.kind === 'torch') item.on = false;
+        emit('down', { to: victim.id });
+        if (seatOf(victim) >= 0) leaveCar(victim, true); // выпал из машины
+        for (const other of everyone) {
+          if (other !== victim) say('Союзник упал! У вас 2 минуты', other.id);
+        }
+      }
+    }
+  }
+
+  function drain() {
+    const out = outbox;
+    outbox = [];
+    return out;
+  }
+
+  /** Всё, что видят остальные телефоны. */
+  function snapshot() {
+    return copy({
+      home: home.data,
+      doors: world.doors.state(),
+      items: items.state,
+      car: car.state,
+      monster: {
+        pos: monster.pos, yaw: monster.yaw, speed: monster.speed, state: monster.state,
+        time: monster.time, enraged: monster.enraged,
+      },
+      director: director.data,
+      players: online().map((p) => ({
+        id: p.id,
+        color: p.color,
+        epoch: p.epoch,
+        pos: p.body.pos,
+        vel: p.body.vel,
+        crouching: p.body.crouching,
+        look: p.look,
+        inventory: p.inventory,
+        health: p.vitals.health,
+        state: p.vitals.state,
+        downLeft: p.vitals.downLeft,
+        safe: p.vitals.safe,
+      })),
+    });
+  }
+
+  /** Гость повторяет мир хоста. selfId — свой персонаж: его движение не перетираем. */
+  function mirror(snap, selfId) {
+    Object.assign(home.data, snap.home);
+    for (const door of world.doors.list) door.open = Boolean(snap.doors[door.def.id]);
+    items.state.nextId = snap.items.nextId;
+    items.state.dropped.splice(0, items.state.dropped.length, ...snap.items.dropped);
+    car.sync(snap.car);
+    Object.assign(monster.pos, snap.monster.pos);
+    const { pos, ...rest } = snap.monster;
+    Object.assign(monster, rest);
+    Object.assign(director.data, snap.director);
+    const present = new Set(snap.players.map((p) => p.id));
+    for (const id of players.keys()) if (!present.has(id)) players.delete(id);
+    for (const s of snap.players) {
+      let p = players.get(s.id);
+      const fresh = !p;
+      if (fresh) {
+        p = { ...newPlayerShell(s.id, s.color) };
+        players.set(s.id, p);
+      }
+      p.color = s.color;
+      p.inventory = s.inventory;
+      Object.assign(p.vitals, { health: s.health, state: s.state, downLeft: s.downLeft, safe: s.safe });
+      // Своё положение берём у хоста только после переноса (машина, перезапуск).
+      if (s.id !== selfId || fresh || s.epoch !== p.epoch) {
+        Object.assign(p.body.pos, s.pos);
+        Object.assign(p.body.vel, s.vel);
+        p.body.crouching = s.crouching;
+        Object.assign(p.look, s.look);
+        p.epoch = s.epoch;
+      }
+    }
+  }
+
+  /** Персонаж у гостя: вещи придут от хоста, своих номеров не заводим. */
+  function newPlayerShell(id, color) {
+    return {
+      id, color, online: true, remote: true, body: createPlayer(world.spawn),
+      look: { yaw: 0, pitch: 0 }, vitals: createVitals(), inventory: { slots: [], held: null },
+      drive: { throttle: 0, steer: 0 }, epoch: 0,
+    };
+  }
+
+  /** Начать ночь заново для всех, кто в комнате. */
+  function restart() {
+    for (const door of world.doors.list) world.doors.set(door.def.id, false);
+    home.reset();
+    director.reset();
+    monster.reset();
+    items.reset();
+    CANISTERS.forEach((spot) => items.spawn('fuel', spot));
+    car.reset();
+    for (const p of [...players.values()]) {
+      if (!p.online) {
+        players.delete(p.id);
+        continue;
+      }
+      Object.assign(p.body, createPlayer(world.spawn));
+      p.look.yaw = Math.PI / 2;
+      p.look.pitch = 0;
+      p.vitals = createVitals();
+      p.inventory = items.loadout();
+      p.epoch += 1;
+      emit('teleport', { to: p.id, pos: { ...p.body.pos }, yaw: p.look.yaw, pitch: 0, seat: -1, epoch: p.epoch });
+    }
+    emit('restart');
+  }
+
+  /** Чистый мир без игроков. */
+  function clear() {
+    players.clear();
+    restart();
+    outbox = [];
+  }
+
+  return {
+    world, home, car, monster, director, items, players,
+    addPlayer, removePlayer, prompt, act, giveTarget, step, stepLocal, setRemote,
+    snapshot, mirror, drain, restart, clear, online, emit,
+  };
+}

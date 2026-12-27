@@ -9,17 +9,15 @@ export const PLAYER_COLORS = [
 export const isColor = (i) => Number.isInteger(i) && i >= 0 && i < PLAYER_COLORS.length;
 
 /**
- * Игрок входит в комнату. roster: { playerId: номер цвета }.
- * Вернувшийся получает свой прежний цвет, новый — желаемый или первый свободный.
+ * Игрок входит в комнату. roster: { playerId: номер цвета }, online — кто сейчас в игре.
+ * Вернувшийся получает прежний цвет, если его не заняли; новый — желаемый или первый свободный.
  * Возвращает номер цвета или null, если мест нет.
  */
-export function joinRoster(roster, playerId, preferred) {
-  if (isColor(roster[playerId])) return roster[playerId];
-  const taken = new Set(Object.values(roster));
-  const color = isColor(preferred) && !taken.has(preferred)
-    ? preferred
-    : PLAYER_COLORS.findIndex((_, i) => !taken.has(i));
-  if (color < 0) return null;
+export function joinRoster(roster, playerId, preferred, online = Object.keys(roster)) {
+  const taken = new Set(online.filter((id) => id !== playerId).map((id) => roster[id]));
+  const free = (i) => isColor(i) && !taken.has(i);
+  const color = [roster[playerId], preferred, ...PLAYER_COLORS.keys()].find(free);
+  if (color === undefined) return null;
   roster[playerId] = color;
   return color;
 }

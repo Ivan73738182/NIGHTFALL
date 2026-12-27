@@ -16,7 +16,9 @@ function describe(save) {
 }
 
 /**
- * actions: { slots(), play(i), remove(i), resume(), save(), exit(), settings(), change(key, value) }
+ * actions: { slots(kind), play(kind, i), remove(kind, i), resume(), save(), exit(), settings(),
+ *   change(key, value), find(), join(ip), leaveJoin(), lan: есть ли игра по Wi-Fi }
+ * kind — 'solo' или 'lan'.
  */
 export function createMenu(actions) {
   const $ = (s) => document.querySelector(s);
@@ -25,13 +27,18 @@ export function createMenu(actions) {
   const list = $('#slot-list');
   let back = 'main'; // куда вернуться из настроек
   let current = null;
+  let kind = 'solo'; // чьи слоты открыты
+  const rooms = new Map();
 
   function show(name) {
     current = name;
     root.hidden = name === null;
     root.dataset.mode = name === 'pause' || (name === 'settings' && back === 'pause') ? 'pause' : 'main';
     screens.forEach((s) => { s.hidden = s.dataset.screen !== name; });
-    if (name === 'slots') renderSlots();
+    if (name === 'slots') {
+      $('#slots-title').textContent = kind === 'lan' ? 'Комната: выбери слот' : 'Одиночная игра';
+      renderSlots();
+    }
     if (name === 'settings') renderSettings();
     if (name === 'character') renderSwatches();
   }
@@ -45,12 +52,13 @@ export function createMenu(actions) {
   }
 
   function renderSlots() {
-    list.replaceChildren(...actions.slots().map((save, i) => {
+    list.style.setProperty('--columns', kind === 'lan' ? 5 : 3);
+    list.replaceChildren(...actions.slots(kind).map((save, i) => {
       const card = document.createElement('div');
       card.className = 'slot-card';
       const text = !save ? { title: 'Пусто', info: 'Начать новую игру', date: '' }
         : save.damaged ? { title: 'Повреждено', info: 'Это сохранение не читается', date: '' } : describe(save);
-      const open = button('', 'slot-open', () => (save?.damaged ? null : actions.play(i)));
+      const open = button('', 'slot-open', () => (save?.damaged ? null : actions.play(kind, i)));
       open.innerHTML = '<small></small><strong></strong><span></span><em></em>';
       [`Слот ${i + 1}`, text.title, text.info, text.date].forEach((value, n) => {
         open.children[n].textContent = value;
@@ -65,7 +73,7 @@ export function createMenu(actions) {
             remove.textContent = 'Точно удалить?';
             return;
           }
-          actions.remove(i);
+          actions.remove(kind, i);
           renderSlots();
         });
         card.append(remove);
@@ -126,9 +134,35 @@ export function createMenu(actions) {
   }
 
   const on = (id, handler) => $(id).addEventListener('click', handler);
-  on('#menu-play', () => show('slots'));
+  function renderRooms() {
+    $('#room-list').replaceChildren(...[...rooms].map(([ip, info]) => {
+      const b = button('', 'room', () => actions.join(ip));
+      b.innerHTML = '<strong></strong><span></span>';
+      b.children[0].textContent = `Комната · ночь ${Number(info.night) || 1}`;
+      b.children[1].textContent = `${ip} · игроков ${Number(info.players) || 1}/4`;
+      return b;
+    }));
+  }
+
+  if (!actions.lan) {
+    $('#menu-multiplayer').disabled = true;
+    $('#lan-note').textContent = 'только в приложении';
+  }
+  on('#menu-play', () => { kind = 'solo'; show('slots'); });
+  on('#menu-multiplayer', () => show('lan'));
+  on('#lan-back', () => show('main'));
+  on('#lan-create', () => { kind = 'lan'; show('slots'); });
+  on('#lan-find', () => {
+    rooms.clear();
+    renderRooms();
+    $('#join-status').textContent = 'Ищу комнаты…';
+    show('join');
+    actions.find();
+  });
+  on('#join-back', () => { actions.leaveJoin(); show('lan'); });
+  on('#join-go', () => actions.join($('#join-ip').value.trim()));
   on('#menu-settings', () => { back = 'main'; show('settings'); });
-  on('#slots-back', () => show('main'));
+  on('#slots-back', () => show(kind === 'lan' ? 'lan' : 'main'));
   on('#menu-character', () => show('character'));
   on('#character-back', () => show('main'));
   on('#pause-resume', () => actions.resume());
@@ -137,5 +171,23 @@ export function createMenu(actions) {
   on('#pause-exit', () => actions.exit());
   on('#settings-back', () => show(back));
 
-  return { show, current: () => current };
+  return {
+    show,
+    current: () => current,
+    room(ip, info) {
+      rooms.set(ip, info);
+      renderRooms();
+      $('#join-status').textContent = '';
+    },
+    joinStatus(text) {
+      $('#join-status').textContent = text;
+    },
+    /** Подпись паузы в игре по сети: мир не останавливается. */
+    pauseRoom(text, canSave) {
+      $('#pause-title').textContent = text ? 'Меню' : 'Пауза';
+      $('#pause-room').textContent = text;
+      $('#pause-save').hidden = !canSave;
+    },
+    hasRooms: () => rooms.size > 0,
+  };
 }

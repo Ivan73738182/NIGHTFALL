@@ -25,7 +25,7 @@ function paint(button, item, selected) {
   }
 }
 
-/** actions: { select(i), move(from, to), drop(i), open() } */
+/** actions: { select(i), move(from, to), drop(i), give(i), open() } */
 export function createInventoryUI(actions) {
   const $ = (s) => document.querySelector(s);
   const hud = $('#hud');
@@ -38,6 +38,7 @@ export function createInventoryUI(actions) {
   });
   const hint = $('#bag-hint');
   const dropButton = $('#bag-drop');
+  const giveButton = $('#bag-give');
   let chosen = null;
   let inventory = null;
 
@@ -67,15 +68,23 @@ export function createInventoryUI(actions) {
     chosen = null;
   });
 
+  giveButton.addEventListener('click', () => {
+    if (chosen !== null) actions.give(chosen);
+    chosen = null;
+  });
+
   return {
     close: () => setOpen(false),
-    render(inv) {
+    /** friend — рядом есть кому передать вещь. */
+    render(inv, friend = false) {
       inventory = inv;
       quick.forEach((b, i) => paint(b, inv.slots[i], inv.held === i));
       if (panel.hidden) return;
       if (chosen !== null && !inv.slots[chosen]) chosen = null;
       cells.forEach((b, i) => paint(b, inv.slots[i], chosen === i));
       dropButton.disabled = chosen === null;
+      giveButton.hidden = !friend;
+      giveButton.disabled = chosen === null;
       const item = chosen === null ? null : inv.slots[chosen];
       const text = item ? `${ITEMS[item.kind].name}: нажми другую ячейку, чтобы переложить` : 'Выбери предмет';
       if (hint.textContent !== text) hint.textContent = text;
