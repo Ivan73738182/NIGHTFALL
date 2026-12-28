@@ -1,6 +1,7 @@
 // Вид машины: кузов, салон, руль, приборы и фары. Оси модели: -z — вперёд, +x — вправо.
 import * as THREE from 'three';
 import { CAR, SEATS } from '../car/car.js';
+import { groundHeight } from './plan/terrain.js';
 
 export function createCarView(scene) {
   const car = new THREE.Group();
@@ -136,7 +137,13 @@ export function createCarView(scene) {
   return {
     update(pos, state) {
       car.position.set(pos.x, pos.y, pos.z);
-      car.rotation.y = pos.yaw;
+      // Наклон по склону: высота земли у передней и задней оси, у левого и правого борта.
+      const sin = Math.sin(pos.yaw);
+      const cos = Math.cos(pos.yaw);
+      const at = (x, z) => groundHeight(pos.x + cos * x + sin * z, pos.z - sin * x + cos * z);
+      car.rotation.set(
+        Math.atan2(at(0, -1.3) - at(0, 1.3), 2.6), pos.yaw, Math.atan2(at(0.86, 0) - at(-0.86, 0), 1.72), 'YXZ',
+      );
       wheel.rotation.z = -state.steer * 2.2;
       for (const w of wheels) {
         w.spin.rotation.x = -state.roll;

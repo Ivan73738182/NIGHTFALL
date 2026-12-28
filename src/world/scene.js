@@ -20,7 +20,8 @@ export function createScene(world, renderer) {
   const forest = createForest();
   const doorViews = createDoorViews(world.doors, materials);
   scene.add(doorViews.object);
-  scene.add(createGround(), forest.object, createBuilding(materials), createProps(materials));
+  const ground = createGround();
+  scene.add(ground.object, forest.object, createBuilding(materials), createProps(materials));
   const lighting = createLighting(scene, renderer);
   const updateFog = createFog(scene);
   const daylight = createDaylight(scene, lighting.hemi, lighting.sun, renderer);
@@ -57,7 +58,8 @@ export function createScene(world, renderer) {
       forest.update(t);
       doorViews.update();
       updateFog(t, camera);
-      daylight.update(dt, home.data.time, home.data.weather);
+      ground.update(camera.position, camera.far);
+      daylight.update(dt, home.data.time, home.data.weather, camera.position);
       sky.update(dt, home.data.time, home.data.weather, camera, scene.background);
       lighting.setPower(on, camera.position);
       // Внутри дома небо почти не светит: без ламп по-настоящему темно.

@@ -6,13 +6,16 @@ import { MONSTER } from './config.js';
 const CELL = 0.5;
 const SIZE = Math.round((HALF_SIZE * 2) / CELL);
 const HOUSE_MARGIN = 0.3;
+const PAD = 40; // клеток запаса вокруг прямой «старт — цель»
+const FAR = 70; // метров: дальше путь строится по частям
+const DEEP = 0.45; // в такую воду монстр не лезет
 
 export function inSafeZone(x, z, margin = 0) {
   return [HOUSE, GARAGE].some((r) =>
     x > r.minX - margin && x < r.maxX + margin && z > r.minZ - margin && z < r.maxZ + margin);
 }
 
-export function createNav(boxes, groundAt) {
+export function createNav(boxes, groundAt, waterAt) {
   const blocked = new Uint8Array(SIZE * SIZE);
   const r = MONSTER.radius;
   const toCell = (v) => Math.max(0, Math.min(SIZE - 1, Math.floor((v + HALF_SIZE) / CELL)));
@@ -40,7 +43,15 @@ export function createNav(boxes, groundAt) {
   mark(-HALF_SIZE, HALF_SIZE, -HALF_SIZE, -HALF_SIZE + r);
   mark(-HALF_SIZE, HALF_SIZE, HALF_SIZE - r, HALF_SIZE);
 
-  const free = (i, j) => i >= 0 && j >= 0 && i < SIZE && j < SIZE && !blocked[i + j * SIZE];
+  // Воду проверяем по мере надобности: 0 — ещё не смотрели, 1 — сухо, 2 — глубоко.
+  const wet = waterAt ? new Uint8Array(SIZE * SIZE) : null;
+  const dry = (i, j) => {
+    if (!wet) return true;
+    const k = i + j * SIZE;
+    if (!wet[k]) wet[k] = waterAt(toWorld(i), toWorld(j)) > DEEP ? 2 : 1;
+    return wet[k] === 1;
+  };
+  const free = (i, j) => i >= 0 && j >= 0 && i < SIZE && j < SIZE && !blocked[i + j * SIZE] && dry(i, j);
   const isFreeAt = (x, z) => Math.abs(x) < HALF_SIZE && Math.abs(z) < HALF_SIZE && free(toCell(x), toCell(z));
 
   function nearestFree(x, z) {
@@ -73,17 +84,26 @@ export function createNav(boxes, groundAt) {
   }
 
   function findPath(from, to) {
+    let aim = to;
+    const gap = Math.hypot(to.x - from.x, to.z - from.z);
+    if (gap > FAR) aim = { x: from.x + ((to.x - from.x) / gap) * FAR, z: from.z + ((to.z - from.z) / gap) * FAR };
     const start = nearestFree(from.x, from.z);
-    const goal = nearestFree(to.x, to.z);
+    const goal = nearestFree(aim.x, aim.z);
     if (!start || !goal) return [];
-    const s = toCell(start.x) + toCell(start.z) * SIZE;
-    const g = toCell(goal.x) + toCell(goal.z) * SIZE;
-    const gi = g % SIZE;
-    const gj = Math.floor(g / SIZE);
+    // A* считает только окно вокруг пути, а не весь мир.
+    const i0 = Math.max(0, Math.min(toCell(start.x), toCell(goal.x)) - PAD);
+    const j0 = Math.max(0, Math.min(toCell(start.z), toCell(goal.z)) - PAD);
+    const width = Math.min(SIZE, Math.max(toCell(start.x), toCell(goal.x)) + PAD + 1) - i0;
+    const depth = Math.min(SIZE, Math.max(toCell(start.z), toCell(goal.z)) + PAD + 1) - j0;
+    const open = (i, j) => i >= 0 && j >= 0 && i < width && j < depth && free(i + i0, j + j0);
+    const s = toCell(start.x) - i0 + (toCell(start.z) - j0) * width;
+    const g = toCell(goal.x) - i0 + (toCell(goal.z) - j0) * width;
+    const gi = g % width;
+    const gj = Math.floor(g / width);
     const h = (i, j) => Math.max(Math.abs(i - gi), Math.abs(j - gj)) +
       0.414 * Math.min(Math.abs(i - gi), Math.abs(j - gj));
-    const cost = new Float32Array(SIZE * SIZE).fill(Infinity);
-    const parent = new Int32Array(SIZE * SIZE).fill(-1);
+    const cost = new Float32Array(width * depth).fill(Infinity);
+    const parent = new Int32Array(width * depth).fill(-1);
     const heap = [[0, s]];
     const push = (item) => {
       let k = heap.push(item) - 1;
@@ -114,14 +134,14 @@ export function createNav(boxes, groundAt) {
     };
     cost[s] = 0;
     let end = s;
-    let endH = h(s % SIZE, Math.floor(s / SIZE));
-    const closed = new Uint8Array(SIZE * SIZE);
+    let endH = h(s % width, Math.floor(s / width));
+    const closed = new Uint8Array(width * depth);
     while (heap.length) {
       const cell = pop()[1];
       if (closed[cell]) continue;
       closed[cell] = 1;
-      const i = cell % SIZE;
-      const j = Math.floor(cell / SIZE);
+      const i = cell % width;
+      const j = Math.floor(cell / width);
       const d = h(i, j);
       if (d < endH) {
         endH = d;
@@ -130,9 +150,9 @@ export function createNav(boxes, groundAt) {
       if (cell === g) break;
       for (let di = -1; di <= 1; di++) {
         for (let dj = -1; dj <= 1; dj++) {
-          if ((!di && !dj) || !free(i + di, j + dj)) continue;
-          if (di && dj && (!free(i + di, j) || !free(i, j + dj))) continue; // не срезаем углы
-          const next = i + di + (j + dj) * SIZE;
+          if ((!di && !dj) || !open(i + di, j + dj)) continue;
+          if (di && dj && (!open(i + di, j) || !open(i, j + dj))) continue; // не срезаем углы
+          const next = i + di + (j + dj) * width;
           const c = cost[cell] + (di && dj ? 1.414 : 1);
           if (c < cost[next]) {
             cost[next] = c;
@@ -145,7 +165,7 @@ export function createNav(boxes, groundAt) {
     // Если цель отрезана, идём в ближайшую к ней достижимую точку.
     const cells = [];
     for (let c = end; c !== -1; c = parent[c]) {
-      cells.push({ x: toWorld(c % SIZE), z: toWorld(Math.floor(c / SIZE)) });
+      cells.push({ x: toWorld((c % width) + i0), z: toWorld(Math.floor(c / width) + j0) });
     }
     cells.reverse();
     // Спрямляем путь, чтобы не было «лесенки».

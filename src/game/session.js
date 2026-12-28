@@ -31,7 +31,7 @@ export function createSession() {
   world.quietNight = () => director.data.quietNight;
   const items = createItemWorld();
   const monster = createMonster(world);
-  const nav = createNav(world.boxes, world.groundAt);
+  const nav = createNav(world.boxes, world.groundAt, world.waterAt);
   const players = new Map();
   let outbox = []; // события для экранов и звука: { type, to?, ... }
   let witness = 0; // чьими глазами director выбирает следующее событие
@@ -260,7 +260,14 @@ export function createSession() {
       Object.assign(p.body.pos, toWorld(car.state, SEATS[seat].x, SEATS[seat].z));
       // Мотор слышно: стоящий — тише, едущий — далеко.
       p.vitals.noise = car.state.fuel > 0 && car.state.seats[0] !== null ? (car.state.speed ? 20 : 9) : 0;
-    } else stepPlayer(p.body, allowed, dt, world.boxes, world.groundAt);
+    } else {
+      // По пояс в воде идти тяжело.
+      const wading = world.waterAt(p.body.pos.x, p.body.pos.z) > 0.45 && p.body.pos.y < -1.2;
+      const slowed = wading
+        ? { ...allowed, moveX: allowed.moveX * 0.55, moveY: allowed.moveY * 0.55, run: false, jump: false }
+        : allowed;
+      stepPlayer(p.body, slowed, dt, world.boxes, world.groundAt);
+    }
   }
 
   /** Гость прислал своё положение; здоровье и вещи остаются за хостом. */

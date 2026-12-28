@@ -21,6 +21,7 @@ export const CAR = {
   speedFuel: 0.03,    // плюс за каждый м/с
   canister: 40,       // сколько даёт одна канистра
   exitSpeed: 1.5,
+  ford: 0.35,      // глубже машина не идёт
 };
 
 /** Где стоит в начале: в гараже, носом к воротам. */
@@ -69,6 +70,7 @@ export function createCar(world) {
     for (const z of BODY) {
       const p = toWorld(s, 0, z);
       if (Math.abs(p.x) > HALF_SIZE - HALF_WIDTH || Math.abs(p.z) > HALF_SIZE - HALF_WIDTH) return true;
+      if ((world.waterAt?.(p.x, p.z) ?? 0) > CAR.ford) return true;
       if (blockers.some((o) => Math.hypot(p.x - o.x, p.z - o.z) < HALF_WIDTH + o.r)) return true;
       for (const b of world.boxes) {
         if (b.car || b.max.y < s.y + 0.4 || b.min.y > s.y + 1.5) continue;

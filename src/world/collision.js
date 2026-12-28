@@ -4,14 +4,14 @@ import { box } from '../player/collision.js';
 import { BUILDING, HOUSE, BASEMENT } from './plan/building.js';
 import { FOREST_COLLIDERS } from './plan/forest.js';
 import { FURNITURE } from './plan/props.js';
-import { groundHeight, HALF_SIZE } from './plan/terrain.js';
+import { groundHeight, HALF_SIZE, waterDepth } from './plan/terrain.js';
 
 const SIZE = HALF_SIZE * 2 + 2;
 const BOUNDS = [
-  box(-HALF_SIZE - 0.5, -3, 0, 1, 12, SIZE),
-  box(HALF_SIZE + 0.5, -3, 0, 1, 12, SIZE),
-  box(0, -3, -HALF_SIZE - 0.5, SIZE, 12, 1),
-  box(0, -3, HALF_SIZE + 0.5, SIZE, 12, 1),
+  box(-HALF_SIZE - 0.5, -3, 0, 1, 60, SIZE),
+  box(HALF_SIZE + 0.5, -3, 0, 1, 60, SIZE),
+  box(0, -3, -HALF_SIZE - 0.5, SIZE, 60, 1),
+  box(0, -3, HALF_SIZE + 0.5, SIZE, 60, 1),
 ];
 
 /** Под домом земли нет: там подвал. */
@@ -29,6 +29,7 @@ export function createWorld() {
       ...FURNITURE.map((f) => f.coll).filter(Boolean), ...FOREST_COLLIDERS,
     ],
     groundAt: floorAt,
+    waterAt: waterDepth,
     spawn: { x: -3, y: 0.012, z: -11.5 }, // гостиная
   };
 }

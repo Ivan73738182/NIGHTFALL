@@ -13,6 +13,9 @@ const DIM = { clear: 1, cloudy: 0.75, rain: 0.6, storm: 0.42 };
 export function createDaylight(scene, hemi, sun, renderer) {
   const direction = new THREE.Vector3();
   let shadowIn = 0;
+  const center = new THREE.Vector3();
+  // Тени считаются вокруг камеры, а не только у дома.
+  sun.parent?.add(sun.target);
   const sky = new THREE.Color();
   let flash = 0;
   let dim = 1;
@@ -30,7 +33,7 @@ export function createDaylight(scene, hemi, sun, renderer) {
     refresh() {
       shadowIn = 0;
     },
-    update(dt, hour, weather) {
+    update(dt, hour, weather, focus) {
       const up = THREE.MathUtils.smoothstep(hour, 5, 7.5) - THREE.MathUtils.smoothstep(hour, 18.5, 20.5);
       dim += (DIM[weather] - dim) * Math.min(1, dt * 0.6);
       sky.copy(NIGHT).lerp(DAY, up).lerp(DUSK, up * (1 - up) * 2);
@@ -46,11 +49,14 @@ export function createDaylight(scene, hemi, sun, renderer) {
       sun.color.setHex(0xa9c1ff).lerp(SKY_DAY, up);
       sun.intensity = THREE.MathUtils.lerp(2.6, 2.4, up) * dim;
       // Тени пересчитываем редко: солнце движется медленно.
-      if ((shadowIn -= dt) <= 0) {
+      const moved = Math.hypot(focus.x - center.x, focus.z - center.z) > 12;
+      if ((shadowIn -= dt) <= 0 || moved) {
         shadowIn = 6;
         orbit(hour, direction);
         direction.y = Math.max(direction.y, 0.35);
-        sun.position.copy(direction).multiplyScalar(45);
+        center.set(focus.x, 0, focus.z);
+        sun.target.position.copy(center);
+        sun.position.copy(direction).multiplyScalar(45).add(center);
         renderer.shadowMap.needsUpdate = true;
       }
     },

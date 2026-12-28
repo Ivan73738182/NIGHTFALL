@@ -110,5 +110,5 @@ test('стены дома и граница участка твёрдые', () =
     return p;
   };
   assert.ok(push(createPlayer({ x: 4.7, y: 0, z: -4 }), 0, 2).pos.z > -8.1);
-  assert.ok(push(createPlayer({ x: 0, y: 0, z: 22 }), Math.PI, 8).pos.z < 30);
+  assert.ok(push(createPlayer({ x: 0, y: 0, z: 236 }), Math.PI, 8).pos.z < 240);
 });

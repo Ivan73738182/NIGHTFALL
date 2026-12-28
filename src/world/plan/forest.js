@@ -1,15 +1,15 @@
 // Расстановка леса. Только данные; коллизии берутся отсюда же.
 import { box } from '../../player/collision.js';
 import { createRandom } from './random.js';
-import { distanceToPath, distanceToRoad, groundHeight, onBuilding, siteDistance, HALF_SIZE, SPAWN_XZ } from './terrain.js';
+import { distanceToPath, distanceToRoad, groundHeight, onBuilding, siteDistance, CORE_HALF, SPAWN_XZ } from './terrain.js';
 
 const rnd = createRandom(1307);
 
 function scatter(count, { path, site, spacing = 0, edge = 0.8 }, extra) {
   const list = [];
   for (let tries = 0; list.length < count && tries < count * 30; tries++) {
-    const x = rnd(-HALF_SIZE + edge, HALF_SIZE - edge);
-    const z = rnd(-HALF_SIZE + edge, HALF_SIZE - edge);
+    const x = rnd(-CORE_HALF + edge, CORE_HALF - edge);
+    const z = rnd(-CORE_HALF + edge, CORE_HALF - edge);
     if (onBuilding(x, z) || distanceToPath(x, z) < path || siteDistance(x, z) < site) continue;
     if (Math.hypot(x - SPAWN_XZ.x, z - SPAWN_XZ.z) < 2.5) continue;
     if (spacing && list.some((o) => Math.hypot(o.x - x, o.z - z) < spacing)) continue;

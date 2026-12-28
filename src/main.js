@@ -8,6 +8,7 @@ import { createAutoScale, needsRestart } from './quality.js';
 import { setModelDetail } from './world/detail.js';
 import { createMenu } from './ui/menu.js';
 import { WEATHER } from './home/config.js';
+import { ZONES, zoneAt } from './world/plan/geography.js';
 import { createTouchControls } from './input/touch.js';
 import { createDesktopControls } from './input/desktop.js';
 import { createCameraRig } from './player/camera.js';
@@ -213,6 +214,12 @@ function say(text) {
   toastTime = 3.5;
 }
 
+/** Название местности, когда ушли от дома. */
+function placeText({ x, z }) {
+  const zone = zoneAt(x, z);
+  return zone === 'home' ? '' : ` · ${ZONES[zone].name}`;
+}
+
 function batteryText(d) {
   const percent = `${Math.floor(d.battery)}%`;
   if (d.outage > 0) {
@@ -271,7 +278,8 @@ function updateStatus(dt) {
   const minutes = String(Math.floor((d.time % 1) * 6) * 10).padStart(2, '0');
   const cycle = home.isNight() ? `Ночь ${d.night}` : `День ${d.night}`;
   const text = `${cycle} · ${hours}:${minutes} · ${WEATHER[d.weather].name}` +
-    ` · Аккумулятор ${batteryText(d)}`;
+    ` · Аккумулятор ${batteryText(d)}` +
+    placeText(me.body.pos);
   if (statusBar.textContent !== text) statusBar.textContent = text;
   const held = heldItem(me.inventory);
   const lit = held?.kind === 'torch' && held.on;

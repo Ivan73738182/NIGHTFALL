@@ -4,6 +4,9 @@
 // Монстр знает о игроке только то, что увидел или услышал (lastKnown).
 import { createRandom } from '../world/plan/random.js';
 import { HALF_SIZE } from '../world/plan/terrain.js';
+
+const HOME_RANGE = 27; // метров: пока люди дома, он бродит вокруг участка
+const LOST_PREY = 90; // дальше этого он переносится ближе к добыче
 import { CIRCUIT, LAIR, MONSTER, WINDOWS } from './config.js';
 import { createNav, inSafeZone } from './nav.js';
 import { hears, lineOfSight, sense } from './senses.js';
@@ -11,7 +14,7 @@ import { hears, lineOfSight, sense } from './senses.js';
 export const MONSTER_SPAWN = LAIR;
 
 export function createMonster(world, seed = 5) {
-  const nav = createNav(world.boxes, world.groundAt);
+  const nav = createNav(world.boxes, world.groundAt, world.waterAt);
   const rnd = createRandom(seed);
   const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'patrol', time: 0, enraged: false };
 
@@ -47,6 +50,7 @@ export function createMonster(world, seed = 5) {
   let idle = 0;
   let provoke = 0;
   let circuit = 0;
+  let prey = null;       // где сейчас тот, на кого он охотится (для обхода на большой карте)
   let bored = 0;          // насмотрелся в окна
   let recover = 0;
   let landed = false;
@@ -215,7 +219,27 @@ export function createMonster(world, seed = 5) {
       // Обход дома: следующая точка по кругу.
       circuit = (circuit + 1) % CIRCUIT.length;
       goTo(CIRCUIT[circuit]);
-    } else goTo(randomPoint(0, 0, HALF_SIZE - 3));
+    } else if (prey && Math.hypot(prey.x, prey.z) > 45) goTo(randomPoint(prey.x, prey.z, 25));
+    else goTo(randomPoint(0, 0, HOME_RANGE));
+  }
+
+  const inWorld = (p) => Math.abs(p.x) < HALF_SIZE && Math.abs(p.z) < HALF_SIZE;
+
+  /** Игроки ушли очень далеко — появляется поблизости, но вне видимости. */
+  function followFar(target) {
+    if (m.state !== 'patrol' || target.downed || !prey) return;
+    if (distanceTo(target.pos) <= LOST_PREY || inSafeZone(target.pos.x, target.pos.z)) return;
+    for (let i = 0; i < 20; i++) {
+      const angle = rnd(0, Math.PI * 2);
+      const range = rnd(38, 48);
+      const x = target.pos.x + Math.sin(angle) * range;
+      const z = target.pos.z + Math.cos(angle) * range;
+      if (!nav.isFreeAt(x, z) || inSafeZone(x, z, 4)) continue;
+      place({ x, z });
+      path = [];
+      grace = MONSTER.spawnGrace;
+      return;
+    }
   }
 
   const NOBODY = {
@@ -253,6 +277,7 @@ export function createMonster(world, seed = 5) {
   m.update = (input, dt) => {
     const target = Array.isArray(input) ? choose(input) : input;
     m.focus = target.id ?? null;
+    prey = inWorld(target.pos) ? target.pos : null;
     let event = null;
     m.time += dt;
     m.speed = 0;
@@ -290,6 +315,7 @@ export function createMonster(world, seed = 5) {
 
 
     if (retreat(dt)) return event;
+    followFar(target);
 
     // После удачного удара замирает: у игрока есть шанс убежать.
     if (recover > 0 && m.state !== 'attack') {
@@ -330,7 +356,8 @@ export function createMonster(world, seed = 5) {
         hunt();
         return 'enraged';
       }
-      if (distanceTo(LAIR) < 1.6) {
+      // Далеко от всех дорогу в логово никто не увидит.
+      if (distanceTo(LAIR) < 1.6 || (distanceTo(LAIR) > 60 && gap > 60)) {
         setState('away');
         return 'vanished';
       }

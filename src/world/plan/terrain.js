@@ -1,5 +1,10 @@
 // Форма земли и тропинки. Чистые функции: общие для физики и рендера.
-export const HALF_SIZE = 30;
+import { relief, WATER_LEVEL } from './geography.js';
+
+/** Половина стороны всего мира: карта 480 × 480 м. */
+export const HALF_SIZE = 240;
+/** Участок вокруг дома: его лес, тропинки и дорога расставлены в этих пределах. */
+export const CORE_HALF = 30;
 export const SPAWN_XZ = { x: 0, z: 22 };
 /** Участок вокруг здания выровнен. */
 export const SITE = { minX: -11, maxX: 16.5, minZ: -23, maxZ: -3 };
@@ -50,5 +55,11 @@ export function groundHeight(x, z) {
     Math.sin(x * 0.53 + z * 0.41) * 0.16 +
     Math.cos(z * 0.77 - x * 0.29) * 0.07;
   const path = 0.35 + 0.65 * smooth((distanceToPath(x, z) - 0.8) / 3);
-  return hills * path * smooth(siteDistance(x, z) / 5);
+  return relief(x, z, hills * path * smooth(siteDistance(x, z) / 5));
+}
+
+/** Сколько воды над землёй в этой точке (0 — сухо). */
+export function waterDepth(x, z) {
+  if (Math.max(Math.abs(x), Math.abs(z)) < 34) return 0; // у дома воды нет, а под ним подвал
+  return Math.max(0, WATER_LEVEL - groundHeight(x, z));
 }
