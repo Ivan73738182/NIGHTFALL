@@ -5,7 +5,7 @@ import { trunksIn } from './flora/plan.js';
 import { BUILDING, HOUSE, BASEMENT } from './plan/building.js';
 import { FOREST_COLLIDERS } from './plan/forest.js';
 import { FURNITURE } from './plan/props.js';
-import { groundHeight, HALF_SIZE, waterDepth } from './plan/terrain.js';
+import { BRIDGE_RAILS, HALF_SIZE, surfaceHeight, waterDepth } from './plan/terrain.js';
 
 const SIZE = HALF_SIZE * 2 + 2;
 const BOUNDS = [
@@ -18,7 +18,7 @@ const BOUNDS = [
 /** Под домом земли нет: там подвал. */
 function floorAt(x, z) {
   const inside = x > HOUSE.minX && x < HOUSE.maxX && z > HOUSE.minZ && z < HOUSE.maxZ;
-  return inside ? BASEMENT : groundHeight(x, z);
+  return inside ? BASEMENT : surfaceHeight(x, z);
 }
 
 export function createWorld() {
@@ -28,7 +28,9 @@ export function createWorld() {
     ...FURNITURE.map((f) => f.coll).filter(Boolean), ...FOREST_COLLIDERS,
   ];
   // Стволов большого мира тысячи: в общий список их не кладём, а берём только соседние.
-  const trunks = (x, z, reach) => trunksIn(x - reach, z - reach, x + reach, z + reach);
+  const solidsIn = (minX, minZ, maxX, maxZ) => trunksIn(minX, minZ, maxX, maxZ).concat(BRIDGE_RAILS.filter(
+    (b) => b.max.x >= minX && b.min.x <= maxX && b.max.z >= minZ && b.min.z <= maxZ));
+  const trunks = (x, z, reach) => solidsIn(x - reach, z - reach, x + reach, z + reach);
   return {
     doors,
     boxes,
@@ -36,7 +38,7 @@ export function createWorld() {
     /** Всё, во что можно упереться рядом с точкой. */
     around: (pos, reach = 3) => boxes.concat(trunks(pos.x, pos.z, reach)),
     /** Всё, что может заслонить вид от a до b. */
-    between: (a, b) => boxes.concat(trunksIn(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z))),
+    between: (a, b) => boxes.concat(solidsIn(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z))),
     groundAt: floorAt,
     waterAt: waterDepth,
     spawn: { x: -3, y: 0.012, z: -11.5 }, // гостиная

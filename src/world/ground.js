@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { HOUSE } from './plan/building.js';
 import { CHUNK, planChunks } from './plan/chunks.js';
 import { noise, WATER_LEVEL, ZONES, zoneAt } from './plan/geography.js';
+import { roadAt } from './plan/roads.js';
 import { distanceToPath, distanceToRoad, groundHeight } from './plan/terrain.js';
 import { noiseTexture } from './textures.js';
 
@@ -17,6 +18,11 @@ const zoneColors = Object.fromEntries(Object.entries(ZONES).map(([key, zone]) =>
 const PATH = new THREE.Color(0x88715a);
 const SHORE = new THREE.Color(0x8a7a5a);
 const BED = new THREE.Color(0x3b4236);
+// Под полотном земля того же тона: вдали дорога видна, даже если лента чуть утонула.
+const ROADS = {
+  asphalt: new THREE.Color(0x4c4e52), country: new THREE.Color(0x6a665e),
+  dirt: new THREE.Color(0x745c42), trail: new THREE.Color(0x80694c),
+};
 
 /** Цвет земли: зона (с мягкой границей), берег, тропинки и дорога у дома. */
 function paint(x, z, height, out) {
@@ -29,6 +35,8 @@ function paint(x, z, height, out) {
   } else if (height < WATER_LEVEL + 0.45) {
     out.lerp(height < WATER_LEVEL - 0.25 ? BED : SHORE, THREE.MathUtils.smoothstep(WATER_LEVEL + 0.45 - height, 0, 0.3));
   }
+  const { edge, road } = roadAt(x, z);
+  if (road && edge < 0.5) out.lerp(ROADS[road.type], THREE.MathUtils.smoothstep(0.5 - edge, 0, 0.7));
   return out.multiplyScalar(0.82 + noise(x * 1.7, z * 1.7) * 0.34);
 }
 

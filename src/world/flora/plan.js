@@ -4,6 +4,7 @@ import { box } from '../../player/collision.js';
 import { BUSHES, GRASS, LOGS, ROCKS, TREES, TWIGS } from '../plan/forest.js';
 import { FORDS, noise, waterAt, zoneAt } from '../plan/geography.js';
 import { createRandom } from '../plan/random.js';
+import { roadAt } from '../plan/roads.js';
 import { groundHeight, HALF_SIZE } from '../plan/terrain.js';
 
 export const CELL = 16;
@@ -125,7 +126,7 @@ export function cellSolids(i, j) {
     if (rnd() < (zone === 'hills' ? 0.45 : zone === 'waste' ? 0.22 : 0.06)) {
       const x = x0 + rnd(2, CELL - 2);
       const z = z0 + rnd(2, CELL - 2);
-      if (wild(x, z) && !watery(x, z, 2)) list.push(withBox(item('boulder', x, z, rnd(0, TAU), rnd(0.6, 1.5))));
+      if (wild(x, z) && !watery(x, z, 2) && roadAt(x, z).edge > 3) list.push(withBox(item('boulder', x, z, rnd(0, TAU), rnd(0.6, 1.5))));
     }
     for (let a = 0; a < 4; a++) {
       for (let b = 0; b < 4; b++) {
@@ -136,7 +137,7 @@ export function cellSolids(i, j) {
         const which = rnd();
         const rot = rnd(0, TAU);
         const scale = rnd(0.78, 1.28);
-        if (!wild(x, z) || watery(x, z, 1.8)) continue;
+        if (!wild(x, z) || watery(x, z, 1.8) || roadAt(x, z).edge < 2) continue;
         const forest = FOREST[zoneAt(x, z)];
         if (!forest) continue;
         // Поляны и рощицы: густота плавает.
@@ -173,6 +174,13 @@ export function cellPlants(i, j) {
       if (!wild(x, z)) continue;
       const water = waterAt(x, z).distance;
       if (water < 0.3 || FORDS.some((f) => Math.hypot(x - f.x, z - f.z) < 8)) continue;
+      // На полотне не растёт ничего, на обочине только трава.
+      const { edge } = roadAt(x, z);
+      if (edge < 0.25) continue;
+      if (edge < 1.2) {
+        if (roll < 0.35) list.push(item('grass', x, z, rot, scale * 0.8, { rank }));
+        continue;
+      }
       // Камыши вдоль берега.
       if (water < 3.5) {
         if (roll < 0.6) list.push(item('tallGrass', x, z, rot, scale, { rank }));

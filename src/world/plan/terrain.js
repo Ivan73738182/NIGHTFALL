@@ -1,5 +1,6 @@
 // Форма земли и тропинки. Чистые функции: общие для физики и рендера.
 import { relief, WATER_LEVEL } from './geography.js';
+import { bridgeRails, createGrading } from './roads.js';
 
 /** Половина стороны всего мира: карта 480 × 480 м. */
 export const HALF_SIZE = 240;
@@ -49,7 +50,8 @@ export function siteDistance(x, z) {
   );
 }
 
-export function groundHeight(x, z) {
+/** Земля без дорог. */
+function landHeight(x, z) {
   const hills =
     Math.sin(x * 0.21) * Math.cos(z * 0.17) * 0.55 +
     Math.sin(x * 0.53 + z * 0.41) * 0.16 +
@@ -58,8 +60,26 @@ export function groundHeight(x, z) {
   return relief(x, z, hills * path * smooth(siteDistance(x, z) / 5));
 }
 
+const grading = createGrading(landHeight);
+export const BRIDGES = grading.bridges;
+export const BRIDGE_RAILS = bridgeRails(BRIDGES);
+/** Высота настила моста в точке или null. */
+export const deckAt = grading.deckAt;
+
+export function groundHeight(x, z) {
+  return grading.height(x, z, landHeight(x, z));
+}
+
+/** То, по чему идут и едут: настил моста или земля. */
+export function surfaceHeight(x, z) {
+  const ground = groundHeight(x, z);
+  const deck = deckAt(x, z);
+  return deck === null ? ground : Math.max(deck, ground);
+}
+
 /** Сколько воды над землёй в этой точке (0 — сухо). */
 export function waterDepth(x, z) {
   if (Math.max(Math.abs(x), Math.abs(z)) < 34) return 0; // у дома воды нет, а под ним подвал
+  if (deckAt(x, z) !== null) return 0; // на мосту сухо
   return Math.max(0, WATER_LEVEL - groundHeight(x, z));
 }

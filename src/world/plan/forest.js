@@ -1,6 +1,7 @@
 // Расстановка леса. Только данные; коллизии берутся отсюда же.
 import { box } from '../../player/collision.js';
 import { createRandom } from './random.js';
+import { roadAt } from './roads.js';
 import { distanceToPath, distanceToRoad, groundHeight, onBuilding, siteDistance, CORE_HALF, SPAWN_XZ } from './terrain.js';
 
 const rnd = createRandom(1307);
@@ -20,7 +21,8 @@ function scatter(count, { path, site, spacing = 0, edge = 0.8 }, extra) {
 
 // Расставляем как раньше, а потом убираем то, что мешает дороге: остальной лес не меняется.
 function offRoad(gap, list) {
-  return list.filter((o) => distanceToRoad(o.x, o.z) > gap);
+  // Новые выезды с участка тоже расчищены.
+  return list.filter((o) => distanceToRoad(o.x, o.z) > gap && roadAt(o.x, o.z).edge > gap - 2);
 }
 
 export const TREES = offRoad(2.7, scatter(390, { path: 2, site: 1.5, spacing: 2.1, edge: -6 }, () => ({
