@@ -14,7 +14,8 @@ import { hears, lineOfSight, sense } from './senses.js';
 export const MONSTER_SPAWN = LAIR;
 
 export function createMonster(world, seed = 5) {
-  const nav = createNav(world.boxes, world.groundAt, world.waterAt);
+  const nav = createNav(world.boxes, world.groundAt, world.waterAt, world.trunks);
+  const inWay = (a, b) => world.between?.(a, b) ?? world.boxes;
   const rnd = createRandom(seed);
   const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'patrol', time: 0, enraged: false };
 
@@ -159,7 +160,7 @@ export function createMonster(world, seed = 5) {
     if (distanceTo(target.pos) > range) return false;
     if (Math.abs(target.pos.y - m.pos.y) > 1.6) return false;
     const at = (p, h) => ({ x: p.x, y: p.y + h, z: p.z });
-    return lineOfSight(at(m.pos, 1.2), at(target.pos, 0.8), world.boxes);
+    return lineOfSight(at(m.pos, 1.2), at(target.pos, 0.8), inWay(m.pos, target.pos));
   }
 
   /** Огонь разгорелся, когда монстр был рядом: пятится наружу. */
@@ -260,7 +261,7 @@ export function createMonster(world, seed = 5) {
       let score = Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z);
       if (t.downed) score += 1000;
       else if (m.state !== 'return' && m.state !== 'away') {
-        const s = sense(m, t, world.boxes, lamps);
+        const s = sense(m, t, inWay(m.pos, t.pos), lamps);
         if (s.seen && !s.indoors) score -= 200;
         else if (s.seen || s.heard) score -= 100;
       }
@@ -303,7 +304,7 @@ export function createMonster(world, seed = 5) {
 
     const s = grace > 0
       ? { seen: false, heard: false, indoors: false, distance: Infinity }
-      : sense(m, target, world.boxes, world.lamps?.() ?? false);
+      : sense(m, target, inWay(m.pos, target.pos), world.lamps?.() ?? false);
 
     // Насмотрелся в окна: какое-то время происходящее в доме его не занимает.
     if (s.indoors && bored > 0 && m.state !== 'observe') s.seen = false;

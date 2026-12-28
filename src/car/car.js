@@ -65,14 +65,25 @@ export function createCar(world) {
   }
   placeBoxes();
 
+  const near = (pos) => world.around?.(pos, 4) ?? world.boxes;
+
   /** Упирается ли кузов во что-нибудь в положении s. */
   function collides(s, blockers) {
+    let solid = world.boxes;
+    if (world.trunks) {
+      // Ствол, в котором машина уже оказалась (старое сохранение), не держит её.
+      const clear = (b) => !BODY.some((z) => {
+        const p = toWorld(state, 0, z);
+        return Math.hypot(p.x - Math.max(b.min.x, Math.min(p.x, b.max.x)), p.z - Math.max(b.min.z, Math.min(p.z, b.max.z))) < HALF_WIDTH;
+      });
+      solid = solid.concat(world.trunks(s.x, s.z, 4).filter(clear));
+    }
     for (const z of BODY) {
       const p = toWorld(s, 0, z);
       if (Math.abs(p.x) > HALF_SIZE - HALF_WIDTH || Math.abs(p.z) > HALF_SIZE - HALF_WIDTH) return true;
       if ((world.waterAt?.(p.x, p.z) ?? 0) > CAR.ford) return true;
       if (blockers.some((o) => Math.hypot(p.x - o.x, p.z - o.z) < HALF_WIDTH + o.r)) return true;
-      for (const b of world.boxes) {
+      for (const b of solid) {
         if (b.car || b.max.y < s.y + 0.4 || b.min.y > s.y + 1.5) continue;
         const dx = p.x - Math.max(b.min.x, Math.min(p.x, b.max.x));
         const dz = p.z - Math.max(b.min.z, Math.min(p.z, b.max.z));
@@ -133,7 +144,7 @@ export function createCar(world) {
       const d = Math.hypot(door.x - pos.x, door.z - pos.z);
       if (d >= bestDistance || Math.abs(pos.y - state.y) > 1) return;
       const chest = { x: pos.x, y: pos.y + 1, z: pos.z };
-      if (!lineOfSight(chest, toWorld(state, seat.x, seat.z, 1), world.boxes)) return;
+      if (!lineOfSight(chest, toWorld(state, seat.x, seat.z, 1), near(pos))) return;
       best = i;
       bestDistance = d;
     });
@@ -160,8 +171,8 @@ export function createCar(world) {
       const p = toWorld(state, tx, tz);
       p.y = world.groundAt(p.x, p.z) + 0.02;
       const chest = { x: p.x, y: p.y + 1, z: p.z };
-      if (isFree(p, PLAYER.halfWidth, PLAYER.standHeight, world.boxes) &&
-          lineOfSight(chest, toWorld(state, x, z, 1), world.boxes)) {
+      if (isFree(p, PLAYER.halfWidth, PLAYER.standHeight, near(p)) &&
+          lineOfSight(chest, toWorld(state, x, z, 1), near(p))) {
         state.seats[seat] = null;
         return p;
       }

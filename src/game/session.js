@@ -31,7 +31,9 @@ export function createSession() {
   world.quietNight = () => director.data.quietNight;
   const items = createItemWorld();
   const monster = createMonster(world);
-  const nav = createNav(world.boxes, world.groundAt, world.waterAt);
+  const nav = createNav(world.boxes, world.groundAt, world.waterAt, world.trunks);
+  // Вместе со стволами по соседству: в общем списке их нет.
+  const nearby = (pos) => world.around?.(pos) ?? world.boxes;
   const players = new Map();
   let outbox = []; // события для экранов и звука: { type, to?, ... }
   let witness = 0; // чьими глазами director выбирает следующее событие
@@ -144,7 +146,7 @@ export function createSession() {
       };
     }
 
-    const entry = items.target(pos, yaw, world.boxes);
+    const entry = items.target(pos, yaw, nearby(pos));
     if (entry) {
       const { item } = entry;
       return {
@@ -214,7 +216,7 @@ export function createSession() {
         if (Number.isInteger(action.to) && index >= 0) moveItem(inv, index, action.to);
         break;
       case 'drop':
-        if (seat < 0 && index >= 0) items.drop(inv, index, p.body.pos, p.look.yaw, world.boxes, world.groundAt);
+        if (seat < 0 && index >= 0) items.drop(inv, index, p.body.pos, p.look.yaw, nearby(p.body.pos), world.groundAt);
         break;
       case 'give': {
         const other = giveTarget(id);
@@ -266,7 +268,7 @@ export function createSession() {
       const slowed = wading
         ? { ...allowed, moveX: allowed.moveX * 0.55, moveY: allowed.moveY * 0.55, run: false, jump: false }
         : allowed;
-      stepPlayer(p.body, slowed, dt, world.boxes, world.groundAt);
+      stepPlayer(p.body, slowed, dt, nearby(p.body.pos), world.groundAt);
     }
   }
 
@@ -318,8 +320,11 @@ export function createSession() {
       powered: home.powered(),
       monster: monster.state === 'away' ? null : monster.pos,
       isFreeAt: nav.isFreeAt,
-      canSee: (x, z) => lineOfSight(
-        { x: pos.x, y: pos.y + 1.6, z: pos.z }, { x, y: world.groundAt(x, z) + 1.8, z }, world.boxes),
+      canSee: (x, z) => {
+        const eye = { x: pos.x, y: pos.y + 1.6, z: pos.z };
+        const spot = { x, y: world.groundAt(x, z) + 1.8, z };
+        return lineOfSight(eye, spot, world.between?.(eye, spot) ?? world.boxes);
+      },
     };
   }
 

@@ -10,7 +10,7 @@ const memory = () => {
 
 test('каждый уровень дешевле следующего', () => {
   const { low, medium, high } = QUALITY;
-  for (const key of ['pixelRatio', 'shadows', 'grass', 'lamps', 'friendLights', 'far', 'mist', 'clouds', 'rain', 'treeDetail']) {
+  for (const key of ['pixelRatio', 'shadows', 'grass', 'lamps', 'friendLights', 'far', 'mist', 'clouds', 'rain', 'treeDetail', 'plantRange']) {
     assert.ok(low[key] < medium[key] && medium[key] < high[key], key);
   }
   assert.ok(!low.antialias && low.liteModels);

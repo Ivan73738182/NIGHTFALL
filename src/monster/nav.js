@@ -15,7 +15,8 @@ export function inSafeZone(x, z, margin = 0) {
     x > r.minX - margin && x < r.maxX + margin && z > r.minZ - margin && z < r.maxZ + margin);
 }
 
-export function createNav(boxes, groundAt, waterAt) {
+/** solidsAt(x, z, радиус) — стволы большого мира рядом: их тысячи, смотрим по мере надобности. */
+export function createNav(boxes, groundAt, waterAt, solidsAt) {
   const blocked = new Uint8Array(SIZE * SIZE);
   const r = MONSTER.radius;
   const toCell = (v) => Math.max(0, Math.min(SIZE - 1, Math.floor((v + HALF_SIZE) / CELL)));
@@ -43,15 +44,17 @@ export function createNav(boxes, groundAt, waterAt) {
   mark(-HALF_SIZE, HALF_SIZE, -HALF_SIZE, -HALF_SIZE + r);
   mark(-HALF_SIZE, HALF_SIZE, HALF_SIZE - r, HALF_SIZE);
 
-  // Воду проверяем по мере надобности: 0 — ещё не смотрели, 1 — сухо, 2 — глубоко.
-  const wet = waterAt ? new Uint8Array(SIZE * SIZE) : null;
-  const dry = (i, j) => {
-    if (!wet) return true;
+  // Воду и стволы проверяем по мере надобности: 0 — ещё не смотрели, 1 — можно, 2 — нельзя.
+  const seen = waterAt || solidsAt ? new Uint8Array(SIZE * SIZE) : null;
+  const trunkAt = (x, z) => solidsAt?.(x, z, r).some((b) =>
+    x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r);
+  const passable = (i, j) => {
+    if (!seen) return true;
     const k = i + j * SIZE;
-    if (!wet[k]) wet[k] = waterAt(toWorld(i), toWorld(j)) > DEEP ? 2 : 1;
-    return wet[k] === 1;
+    if (!seen[k]) seen[k] = waterAt?.(toWorld(i), toWorld(j)) > DEEP || trunkAt(toWorld(i), toWorld(j)) ? 2 : 1;
+    return seen[k] === 1;
   };
-  const free = (i, j) => i >= 0 && j >= 0 && i < SIZE && j < SIZE && !blocked[i + j * SIZE] && dry(i, j);
+  const free = (i, j) => i >= 0 && j >= 0 && i < SIZE && j < SIZE && !blocked[i + j * SIZE] && passable(i, j);
   const isFreeAt = (x, z) => Math.abs(x) < HALF_SIZE && Math.abs(z) < HALF_SIZE && free(toCell(x), toCell(z));
 
   function nearestFree(x, z) {

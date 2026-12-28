@@ -1,181 +1,155 @@
+// Отрисовка растительности: по одному InstancedMesh на вид растения, которые
+// заново наполняются тем, что сейчас видно. Формы и расстановка — в ./flora.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BUSHES, GRASS, LOGS, ROCKS, TREES, TWIGS } from './plan/forest.js';
-import { createRandom } from './plan/random.js';
+import { BIG, buildModel, KINDS } from './flora/models.js';
+import { barkTexture, foliageAtlas } from './flora/textures.js';
+import { visiblePlants } from './flora/view.js';
 
-const CHUNK = 16;
+/** Насколько надо сместиться или повернуться, чтобы перебрать лес заново. */
+const MOVE = 2.5;
+const TURN = 0.97; // cos 14°
+const WIND = { clear: 1, cloudy: 1.5, rain: 2.2, storm: 3.6 };
 
-/** Покачивание на ветру в шейдере: не нагружает процессор. */
-function swaying(color, strength, time, side = THREE.FrontSide) {
-  const material = new THREE.MeshLambertMaterial({ color, side, flatShading: true });
+function texture({ data, width, height }, repeat) {
+  const map = new THREE.DataTexture(data, width, height);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  if (repeat) map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.needsUpdate = true;
+  return map;
+}
+
+/** Покачивание на ветру в шейдере: процессор не занят. */
+function swaying(material, time, wind) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
-    shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`.replace(
+    shader.uniforms.uWind = wind;
+    shader.vertexShader = `attribute float sway;\nuniform float uTime;\nuniform float uWind;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
-       float phase = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.9;
-       float bend = max(position.y, 0.0) * ${strength.toFixed(4)};
+       float phase = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.9 + position.y * 0.4;
+       float bend = sway * uWind * 0.045;
        transformed.x += sin(uTime * 1.3 + phase) * bend;
-       transformed.z += cos(uTime * 0.9 + phase) * bend * 0.6;`,
+       transformed.z += cos(uTime * 0.9 + phase) * bend * 0.7;`,
     );
   };
-  material.customProgramCacheKey = () => `sway-${strength}`;
+  material.customProgramCacheKey = () => 'flora-sway';
   return material;
 }
 
-/** Ветка или ствол: цилиндр от точки a в сторону (угол вокруг y, наклон). */
-function limb(length, r1, r2, sides, y, yaw = 0, tilt = 0) {
-  const g = new THREE.CylinderGeometry(r2, r1, length, sides, 1, true);
-  g.translate(0, length / 2, 0);
-  g.rotateZ(tilt);
-  g.rotateY(yaw);
-  g.translate(0, y, 0);
+function geometry(part) {
+  const g = new THREE.BufferGeometry();
+  const set = (name, data, size) => g.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
+  set('position', part.position, 3);
+  set('normal', part.normal, 3);
+  set('uv', part.uv, 2);
+  // Цвета заданы как на экране, а Three.js считает свет в линейных.
+  set('color', part.color.map((c) => Math.pow(Math.max(0, c), 2.2)), 3);
+  set('sway', part.sway, 1);
+  g.setIndex(part.index);
   return g;
-}
-
-function woodGeometry(seed, sides, branches) {
-  const rnd = createRandom(seed);
-  const parts = [limb(6.2, 0.24, 0.05, sides, -0.2)];
-  for (let i = 0; i < branches; i++) {
-    parts.push(limb(rnd(0.6, 1.7), 0.06, 0.008, 4, rnd(1.6, 5.2), rnd(0, 6.3), rnd(0.9, 1.7)));
-  }
-  if (branches > 3) {
-    for (let i = 0; i < 4; i++) parts.push(limb(0.8, 0.13, 0.02, 4, 0.25, i * 1.6 + rnd(), 1.85)); // корни
-  }
-  return mergeGeometries(parts);
-}
-
-function crownGeometry(layers, sides) {
-  const parts = [];
-  for (let i = 0; i < layers; i++) {
-    const t = i / layers;
-    const cone = new THREE.ConeGeometry(1.5 * (1 - t * 0.7), 1.5, sides, 1, true);
-    cone.translate(0, 2.9 + i * (3.6 / layers), 0);
-    parts.push(cone);
-  }
-  return mergeGeometries(parts);
-}
-
-function chunks(list) {
-  const map = new Map();
-  for (const item of list) {
-    const cx = (Math.floor(item.x / CHUNK) + 0.5) * CHUNK;
-    const cz = (Math.floor(item.z / CHUNK) + 0.5) * CHUNK;
-    const key = `${cx}:${cz}`;
-    if (!map.has(key)) map.set(key, { cx, cz, items: [] });
-    map.get(key).items.push(item);
-  }
-  return [...map.values()];
-}
-
-const dummy = new THREE.Object3D();
-
-function instanced(geometry, material, items, cx, cz, place) {
-  const mesh = new THREE.InstancedMesh(geometry, material, items.length);
-  items.forEach((item, i) => {
-    dummy.position.set(item.x - cx, item.y, item.z - cz);
-    dummy.rotation.set(0, item.rot, 0);
-    dummy.scale.setScalar(item.scale ?? 1);
-    place?.(dummy, item);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-  });
-  mesh.computeBoundingSphere();
-  return mesh;
 }
 
 export function createForest() {
   const group = new THREE.Group();
   const time = { value: 0 };
-  const bark = new THREE.MeshLambertMaterial({ color: 0x584636, flatShading: true });
-  const needles = swaying(0x35583f, 0.012, time, THREE.DoubleSide);
-  const leaves = swaying(0x435e34, 0.09, time);
-  const blades = swaying(0x697c42, 0.22, time, THREE.DoubleSide);
-  const stone = new THREE.MeshLambertMaterial({ color: 0x747a80, flatShading: true });
+  const wind = { value: 1 };
+  const materials = {
+    wood: swaying(new THREE.MeshLambertMaterial({ map: texture(barkTexture(), true), vertexColors: true }), time, wind),
+    leaves: swaying(new THREE.MeshLambertMaterial({ map: texture(foliageAtlas()), vertexColors: true, alphaTest: 0.4 }), time, wind),
+    solid: swaying(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), time, wind),
+  };
 
-  // Деревья: вблизи детальные, дальше 24 м упрощённые (LOD).
-  const trees = [];
-  const near = [woodGeometry(1, 7, 8), woodGeometry(2, 7, 8), woodGeometry(3, 7, 16)];
-  const far = [woodGeometry(1, 4, 0), woodGeometry(2, 4, 0), woodGeometry(3, 4, 4)];
-  const crowns = [[crownGeometry(5, 9), crownGeometry(2, 5)], [crownGeometry(4, 8), crownGeometry(2, 5)]];
-  for (const { cx, cz, items } of chunks(TREES)) {
-    const lod = new THREE.LOD();
-    lod.position.set(cx, 0, cz);
-    [near, far].forEach((woods, level) => {
-      const detail = new THREE.Group();
-      woods.forEach((wood, variant) => {
-        const own = items.filter((t) => t.variant === variant);
-        if (!own.length) return;
-        const trunk = instanced(wood, bark, own, cx, cz);
-        trunk.castShadow = true;
-        detail.add(trunk);
-        if (crowns[variant]) {
-          const crown = instanced(crowns[variant][level], needles, own, cx, cz);
-          crown.castShadow = true;
-          detail.add(crown);
-        }
-      });
-      lod.addLevel(detail, level * 24, 0.1);
-    });
-    group.add(lod);
-    trees.push(lod);
-  }
-
-  // Трава и ветки видны только рядом.
-  const small = []; // трава и ветки
-  const thinned = { grass: [], bushes: [] }; // их можно проредить
-  const blade = new THREE.ConeGeometry(0.035, 0.4, 3, 1, true).translate(0, 0.2, 0);
-  const tuft = mergeGeometries([-0.5, 0, 0.5].map((a, i) =>
-    blade.clone().rotateZ(a).rotateY(i * 2.1)));
-  const twig = new THREE.CylinderGeometry(0.012, 0.03, 0.9, 3).rotateZ(Math.PI / 2);
-  for (const [list, geometry, material, place, distance] of [
-    [GRASS, tuft, blades, null, 24],
-    [TWIGS, twig, bark, (d) => { d.position.y += 0.03; }, 22],
-  ]) {
-    for (const { cx, cz, items } of chunks(list)) {
-      const lod = new THREE.LOD();
-      lod.position.set(cx, 0, cz);
-      const mesh = instanced(geometry, material, items, cx, cz, place);
-      if (list === GRASS) thinned.grass.push({ mesh, total: items.length });
-      lod.addLevel(mesh, 0);
-      lod.addLevel(new THREE.Object3D(), distance, 0.1);
-      group.add(lod);
-      small.push(lod);
+  // Геометрии общие для всех экземпляров и строятся один раз.
+  const models = new Map();
+  for (const kind of KINDS) {
+    for (const lod of BIG.has(kind) ? ['near', 'far'] : ['near']) {
+      const layers = Object.entries(buildModel(kind, lod === 'far'))
+        .filter(([, part]) => part.index.length)
+        .map(([layer, part]) => ({ layer, geometry: geometry(part), mesh: null, capacity: 0 }));
+      models.set(`${kind}|${lod}`, { shadow: lod === 'near' && BIG.has(kind), layers });
     }
   }
 
-  const bush = new THREE.IcosahedronGeometry(0.55, 1).scale(1, 0.75, 1).translate(0, 0.3, 0);
-  const rock = new THREE.DodecahedronGeometry(0.75, 0).scale(1, 0.7, 1);
-  for (const { cx, cz, items } of chunks(BUSHES)) {
-    const mesh = instanced(bush, leaves, items, cx, cz);
-    mesh.position.set(cx, 0, cz);
-    group.add(mesh);
-    thinned.bushes.push({ mesh, total: items.length });
+  // Место и оттенок каждого растения считаются один раз.
+  const placed = new WeakMap();
+  const dummy = new THREE.Object3D();
+  function place(item) {
+    let own = placed.get(item);
+    if (own) return own;
+    dummy.position.set(item.x, item.y + (item.kind === 'rock' ? item.scale * 0.05 : 0), item.z);
+    dummy.rotation.set(0, item.rot, 0);
+    dummy.scale.set(item.scale * (item.long ?? 1), item.scale, item.scale);
+    dummy.updateMatrix();
+    const noise = Math.abs(Math.sin(item.x * 12.9898 + item.z * 4.1414) * 43758.5453) % 1;
+    const light = 0.82 + noise * 0.34;
+    // Чуть теплее или холоднее: деревья одного вида не одинаковые.
+    const warm = ((noise * 7) % 1 - 0.5) * 0.14;
+    own = { matrix: dummy.matrix.clone(), color: new THREE.Color(light + warm, light, light - warm) };
+    placed.set(item, own);
+    return own;
   }
-  const rocks = instanced(rock, stone, ROCKS, 0, 0, (d, r) => { d.position.y += r.scale * 0.15; });
-  rocks.castShadow = rocks.receiveShadow = true;
-  group.add(rocks);
 
-  for (const log of LOGS) {
-    const geometry = new THREE.CylinderGeometry(log.radius * 0.85, log.radius, log.length, 8);
-    geometry.rotateZ(Math.PI / 2);
-    if (!log.alongX) geometry.rotateY(Math.PI / 2);
-    const mesh = new THREE.Mesh(geometry, bark);
-    mesh.position.set(log.x, log.y + log.radius * 0.8, log.z);
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh);
+  function fill(model, items) {
+    for (const slot of model.layers) {
+      if (items.length > slot.capacity) {
+        if (slot.mesh) {
+          group.remove(slot.mesh);
+          slot.mesh.dispose();
+        }
+        slot.capacity = Math.ceil(items.length * 1.5) + 8;
+        slot.mesh = new THREE.InstancedMesh(slot.geometry, materials[slot.layer], slot.capacity);
+        slot.mesh.frustumCulled = false; // отсев уже сделан
+        slot.mesh.castShadow = model.shadow;
+        group.add(slot.mesh);
+      }
+      if (!slot.mesh) continue;
+      items.forEach((item, i) => {
+        const { matrix, color } = place(item);
+        slot.mesh.setMatrixAt(i, matrix);
+        slot.mesh.setColorAt(i, color);
+      });
+      slot.mesh.count = items.length;
+      slot.mesh.visible = items.length > 0;
+      slot.mesh.instanceMatrix.needsUpdate = true;
+      if (slot.mesh.instanceColor) slot.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  let detail = { grass: 1, bushes: 1, treeDetail: 30, plantRange: 34 };
+  let last = null;
+  const forward = new THREE.Vector3();
+
+  function refresh(camera) {
+    const { x, z } = camera.position;
+    camera.getWorldDirection(forward);
+    const flat = Math.hypot(forward.x, forward.z);
+    // Смотрим почти в пол или в небо: направление не годится, берём всё вокруг.
+    const dir = flat > 0.35 ? { x: forward.x / flat, z: forward.z / flat } : null;
+    const same = last && Math.hypot(x - last.x, z - last.z) < MOVE && camera.far === last.far &&
+      (dir && last.dir ? dir.x * last.dir.x + dir.z * last.dir.z > TURN : !dir === !last.dir);
+    if (same) return;
+    last = { x, z, dir, far: camera.far };
+    const half = Math.atan(Math.tan(((camera.fov ?? 70) * Math.PI) / 360) * (camera.aspect ?? 2));
+    const shown = visiblePlants({
+      eye: { x, z }, dir, cone: Math.cos(Math.min(Math.PI, half + 0.4)), far: camera.far, ...detail,
+    });
+    for (const [key, model] of models) fill(model, shown.get(key) ?? []);
   }
 
   return {
     object: group,
-    update: (t) => { time.value = t; },
-    /** grass, bushes — доля 0…1; treeDetail — ближе скольких метров деревья подробные. */
-    setDetail({ grass, bushes, treeDetail }) {
-      for (const lod of small) lod.visible = grass > 0;
-      for (const [list, part] of [[thinned.grass, grass], [thinned.bushes, bushes]]) {
-        for (const { mesh, total } of list) mesh.count = Math.round(total * part);
-      }
-      for (const lod of trees) lod.levels[1].distance = treeDetail;
+    update(t, camera, weather) {
+      time.value = t;
+      wind.value += ((WIND[weather] ?? 1) - wind.value) * 0.02;
+      refresh(camera);
+    },
+    /** grass, bushes — доля 0…1; treeDetail и plantRange — метры. */
+    setDetail({ grass, bushes, treeDetail, plantRange }) {
+      detail = { grass, bushes, treeDetail, plantRange };
+      last = null;
     },
   };
 }

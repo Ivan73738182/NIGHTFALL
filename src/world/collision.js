@@ -1,6 +1,7 @@
 import { createDoors } from '../interact/doors.js';
 // Единый мир столкновений: лес, дом, мебель и граница участка.
 import { box } from '../player/collision.js';
+import { trunksIn } from './flora/plan.js';
 import { BUILDING, HOUSE, BASEMENT } from './plan/building.js';
 import { FOREST_COLLIDERS } from './plan/forest.js';
 import { FURNITURE } from './plan/props.js';
@@ -22,12 +23,20 @@ function floorAt(x, z) {
 
 export function createWorld() {
   const doors = createDoors();
+  const boxes = [
+    ...BOUNDS, ...BUILDING, ...doors.boxes,
+    ...FURNITURE.map((f) => f.coll).filter(Boolean), ...FOREST_COLLIDERS,
+  ];
+  // Стволов большого мира тысячи: в общий список их не кладём, а берём только соседние.
+  const trunks = (x, z, reach) => trunksIn(x - reach, z - reach, x + reach, z + reach);
   return {
     doors,
-    boxes: [
-      ...BOUNDS, ...BUILDING, ...doors.boxes,
-      ...FURNITURE.map((f) => f.coll).filter(Boolean), ...FOREST_COLLIDERS,
-    ],
+    boxes,
+    trunks,
+    /** Всё, во что можно упереться рядом с точкой. */
+    around: (pos, reach = 3) => boxes.concat(trunks(pos.x, pos.z, reach)),
+    /** Всё, что может заслонить вид от a до b. */
+    between: (a, b) => boxes.concat(trunksIn(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z))),
     groundAt: floorAt,
     waterAt: waterDepth,
     spawn: { x: -3, y: 0.012, z: -11.5 }, // гостиная
