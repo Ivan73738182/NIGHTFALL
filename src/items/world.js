@@ -4,13 +4,14 @@
 import { isFree } from '../player/collision.js';
 import { revive } from '../player/vitals.js';
 import { lineOfSight } from '../monster/senses.js';
-import { addItem, createInventory, indexOfKind, isFull, removeItem, selectSlot } from './inventory.js';
+import { addItem, canAdd, createInventory, indexOfKind, removeItem, selectSlot, takeOne } from './inventory.js';
 
 export const PICK_REACH = 1.9;
 export const HAND_REACH = 2;
 
 export function createItemWorld() {
-  const state = { nextId: 1, dropped: [] };
+  // stash — что лежит в мебели и ящиках, searched — что уже обыскано.
+  const state = { nextId: 1, dropped: [], stash: {}, searched: {} };
   const create = (kind) => ({
     id: state.nextId++, kind, ...(kind === 'torch' ? { charge: 100, on: false } : {}),
   });
@@ -78,7 +79,7 @@ export function createItemWorld() {
   function pickup(id, inv) {
     const index = state.dropped.findIndex((d) => d.item.id === id);
     if (index < 0) return 'gone';
-    if (isFull(inv)) return 'full';
+    if (!canAdd(inv, state.dropped[index].item)) return 'full';
     addItem(inv, state.dropped[index].item);
     state.dropped.splice(index, 1);
     return 'ok';
@@ -91,11 +92,33 @@ export function createItemWorld() {
     return entry;
   }
 
+  /** Обыскать: { kind } — взяли вещь, { empty } — пусто, { full } — некуда положить. */
+  function search(id, inv) {
+    if (state.searched[id]) return { empty: true };
+    const list = state.stash[id];
+    if (!list?.length) {
+      state.searched[id] = 1;
+      return { empty: true };
+    }
+    const item = { id: state.nextId, kind: list[0] };
+    if (!canAdd(inv, item)) return { full: true };
+    state.nextId += 1;
+    addItem(inv, item);
+    list.shift();
+    if (!list.length) {
+      delete state.stash[id];
+      state.searched[id] = 1;
+    }
+    return { kind: item.kind };
+  }
+
   return {
-    state, create, loadout, drop, target, pickup, spawn,
+    state, create, loadout, drop, target, pickup, spawn, search,
     reset() {
       state.nextId = 1;
       state.dropped.length = 0;
+      state.stash = {};
+      state.searched = {};
     },
   };
 }
@@ -104,7 +127,8 @@ const near = (a, b) => Math.abs(a.y - b.y) < 1.2 && Math.hypot(a.x - b.x, a.z - 
 
 /** Передать предмет другому игроку. */
 export function giveItem(from, to, index) {
-  if (!near(from.pos, to.pos) || to.vitals.state !== 'alive' || isFull(to.inventory)) return false;
+  const offered = from.inventory.slots[index];
+  if (!offered || !near(from.pos, to.pos) || to.vitals.state !== 'alive' || !canAdd(to.inventory, offered)) return false;
   const item = removeItem(from.inventory, index);
   return item ? addItem(to.inventory, item) : false;
 }
@@ -114,6 +138,6 @@ export function reviveAlly(helper, ally) {
   if (helper === ally || helper.vitals.state !== 'alive' || !near(helper.pos, ally.pos)) return false;
   const index = indexOfKind(helper.inventory, 'medkit');
   if (index < 0 || !revive(ally.vitals)) return false;
-  removeItem(helper.inventory, index);
+  takeOne(helper.inventory, index);
   return true;
 }

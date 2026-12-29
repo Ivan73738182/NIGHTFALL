@@ -46,6 +46,11 @@ export function apply(game, save) {
   world.doors.restore(data.doors);
   items.state.nextId = data.items.nextId;
   items.state.dropped.splice(0, items.state.dropped.length, ...data.items.dropped);
+  // В старых сохранениях припасов нет: остаётся только что разложенное.
+  if (data.items.stash) {
+    items.state.stash = data.items.stash;
+    items.state.searched = data.items.searched;
+  }
   car.restore(data.car);
   Object.assign(director.data, data.director);
   Object.assign(player.pos, data.player.pos);

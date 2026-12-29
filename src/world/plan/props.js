@@ -4,12 +4,13 @@ import { part } from './parts.js';
 import { createRandom } from './random.js';
 
 const solid = part;
-export const item = (coll, parts) => ({ coll, parts });
+/** tag — что это за мебель: по нему раскладываются припасы. */
+export const item = (coll, parts, tag) => ({ coll, parts, ...(tag ? { tag } : {}) });
 const legs = (x, y, z, w, d, h, t = 0.08) => [-1, 1].flatMap((sx) => [-1, 1].map((sz) =>
   solid('darkwood', x + sx * (w / 2 - t), y, z + sz * (d / 2 - t), t, h, t)));
 
 export function table(x, y, z, w = 1.5, d = 0.9, h = 0.72) {
-  return item(box(x, y, z, w, h + 0.08, d), [solid('wood', x, y + h, z, w, 0.08, d), ...legs(x, y, z, w, d, h)]);
+  return item(box(x, y, z, w, h + 0.08, d), [solid('wood', x, y + h, z, w, 0.08, d), ...legs(x, y, z, w, d, h)], 'table');
 }
 
 export function chair(x, y, z, back = -1) {
@@ -24,7 +25,7 @@ export function cabinet(x, y, z, w, d, h = 1.9) {
   return item(box(x, y, z, w, h, d), [
     solid('darkwood', x, y, z, w, h, d),
     solid('wood', x, y + h, z, w + 0.06, 0.06, d + 0.06),
-  ]);
+  ], 'cabinet');
 }
 
 export function bed(x, y, z, w = 1.3) {
@@ -67,7 +68,7 @@ export function rack(x, y, z, length, along = 'x') {
         0.38, rnd(0.18, 0.45), 0.38));
     }
   }
-  return item(box(x, y, z, w, 2, d), parts);
+  return item(box(x, y, z, w, 2, d), parts, 'rack');
 }
 
 export const block = (material, x, y, z, w, h, d, extra = []) =>

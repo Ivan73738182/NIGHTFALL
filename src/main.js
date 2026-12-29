@@ -877,7 +877,7 @@ renderer.setAnimationLoop((now) => {
   if (net) remotes.update(session, self, carSmooth, dt, watched?.id ?? null, netPose);
   updateStatus(dt);
   bagUI.render(me.inventory, Boolean(session.giveTarget(self)));
-  syncItems(items.state.dropped, home.data.docked);
+  syncItems(items.state.dropped, home.data.docked, camera.position);
   const held = seatIndex() >= 0 ? null : heldItem(me.inventory);
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
   updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);

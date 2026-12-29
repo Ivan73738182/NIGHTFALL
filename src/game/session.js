@@ -5,7 +5,8 @@ import { createCar, SEATS, toWorld } from '../car/car.js';
 import { createDirector } from '../events/director.js';
 import { findInteraction } from '../home/interactions.js';
 import { createHome } from '../home/state.js';
-import { heldItem, ITEMS, moveItem, selectSlot, toggleTorch } from '../items/inventory.js';
+import { heldItem, ITEMS, label, moveItem, selectSlot, takeOne, toggleTorch } from '../items/inventory.js';
+import { containerAt, scatterLoot } from '../items/loot.js';
 import { createItemWorld, giveItem, HAND_REACH, reviveAlly } from '../items/world.js';
 import { createMonster } from '../monster/brain.js';
 import { createNav, inSafeZone } from '../monster/nav.js';
@@ -15,6 +16,8 @@ import { createVitals, damage, makeNoise, NOISE, stepVitals, VITALS } from '../p
 import { createWorld } from '../world/collision.js';
 
 export const MAX_PLAYERS = 4;
+const HEAL = 50; // здоровья за одну аптечку
+const BATTERY = 50; // % заряда фонарика
 export const CANISTERS = [{ x: 9.25, y: 0.02, z: -14.4 }, { x: 9.25, y: 0.02, z: -15.1 }];
 const IDLE = { moveX: 0, moveY: 0, yaw: 0, run: false, crouch: false, jump: false };
 const copy = (v) => JSON.parse(JSON.stringify(v));
@@ -151,7 +154,7 @@ export function createSession() {
       const { item } = entry;
       return {
         key: `item:${item.id}`,
-        text: `Подобрать: ${ITEMS[item.kind].name}`,
+        text: `Подобрать: ${label(item)}`,
         run: () => {
           if (items.pickup(item.id, inv) === 'full') say('Инвентарь полон', p.id);
         },
@@ -168,8 +171,21 @@ export function createSession() {
     const point = findInteraction(home, inv, pos, yaw, items.create);
     if (point) return { key: `home:${point.id}`, text: point.text, run: point.run };
 
+    const stock = containerAt(items.state.searched, pos, yaw, nearby(pos));
+    if (stock) {
+      return {
+        key: `loot:${stock.id}`,
+        text: `Обыскать ${stock.name}`,
+        run: () => {
+          const found = items.search(stock.id, inv);
+          if (found.full) say('Инвентарь полон', p.id);
+          else say(found.empty ? 'Здесь пусто' : `Найдено: ${ITEMS[found.kind].name}`, p.id);
+        },
+      };
+    }
+
     const door = world.doors.target(pos, yaw);
-    if (!door) return null;
+    if (!door) return selfUse(p);
     const { id: doorId, kind, axis, at, fixed, y } = door.def;
     return {
       key: `door:${doorId}`,
@@ -182,6 +198,36 @@ export function createSession() {
         monster.hear(axis === 'x' ? { x: at, y, z: fixed } : { x: fixed, y, z: at });
       },
     };
+  }
+
+  /** Что можно сделать с вещью в руке, когда рядом больше нечего нажать. */
+  function selfUse(p) {
+    const inv = p.inventory;
+    const held = heldItem(inv);
+    if (held?.kind === 'medkit' && p.vitals.health < VITALS.maxHealth) {
+      return {
+        key: 'heal',
+        text: 'Перевязаться',
+        run: () => {
+          p.vitals.health = Math.min(VITALS.maxHealth, p.vitals.health + HEAL);
+          takeOne(inv, inv.held);
+        },
+      };
+    }
+    if (held?.kind === 'battery') {
+      const torch = inv.slots.find((i) => i?.kind === 'torch' && i.charge <= 70);
+      if (torch) {
+        return {
+          key: 'reload',
+          text: 'Вставить батарейки в фонарик',
+          run: () => {
+            torch.charge = Math.min(100, torch.charge + BATTERY);
+            takeOne(inv, inv.held);
+          },
+        };
+      }
+    }
+    return null;
   }
 
   /**
@@ -336,7 +382,8 @@ export function createSession() {
       if (type === 'thunder') emit('thunder');
       else emit('home', { name: type });
       // Каждое утро в гараже появляется канистра, если запас кончился.
-      if (type === 'morning' && !items.state.dropped.some((d) => d.item.kind === 'fuel')) {
+      const inGarage = (d) => d.item.kind === 'fuel' && Math.hypot(d.pos.x - CANISTERS[0].x, d.pos.z - CANISTERS[0].z) < 6;
+      if (type === 'morning' && !items.state.dropped.some(inGarage)) {
         items.spawn('fuel', CANISTERS[0]);
       }
     }
@@ -441,8 +488,13 @@ export function createSession() {
   function mirror(snap, selfId, { keepCar = false } = {}) {
     Object.assign(home.data, snap.home);
     for (const door of world.doors.list) door.open = Boolean(snap.doors[door.def.id]);
-    items.state.nextId = snap.items.nextId;
-    items.state.dropped.splice(0, items.state.dropped.length, ...snap.items.dropped);
+    // Без items — вещи не менялись с прошлого снимка.
+    if (snap.items) {
+      items.state.nextId = snap.items.nextId;
+      items.state.dropped.splice(0, items.state.dropped.length, ...snap.items.dropped);
+      items.state.stash = snap.items.stash;
+      items.state.searched = snap.items.searched;
+    }
     // Водитель ведёт машину сам: от хоста берём всё, кроме её движения.
     const { x, y, z, yaw, speed, steer, roll } = car.state;
     car.sync(keepCar ? { ...snap.car, x, y, z, yaw, speed, steer, roll } : snap.car);
@@ -484,13 +536,14 @@ export function createSession() {
   }
 
   /** Начать ночь заново для всех, кто в комнате. */
-  function restart() {
+  function restart(seed = Math.floor(Math.random() * 1e9)) {
     world.doors.restore({});
     home.reset();
     director.reset();
     monster.reset();
     items.reset();
     CANISTERS.forEach((spot) => items.spawn('fuel', spot));
+    scatterLoot(items, seed);
     car.reset();
     for (const p of [...players.values()]) {
       if (!p.online) {

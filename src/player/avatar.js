@@ -9,8 +9,15 @@ import { mixPose, poseFor, stepPhase } from './pose.js';
 
 const HEIGHT = PLAYER.standHeight;
 // Где предмет относительно плеча, чтобы кисть его не закрывала: вперёд, вниз.
-const GRIP = { torch: [0.14, -0.31], medkit: [0.11, -0.43], wood: [0.14, -0.33], fuel: [0.11, -0.54] };
-const HELD_SCALE = { torch: 1.6, medkit: 1.15, wood: 1.15, fuel: 1.05 }; // чуть крупнее, чтобы было видно
+const GRIP = {
+  torch: [0.14, -0.31], medkit: [0.11, -0.43], wood: [0.14, -0.33], fuel: [0.11, -0.54],
+  branch: [0.14, -0.33], planks: [0.14, -0.34], metal: [0.13, -0.34], plastic: [0.13, -0.4],
+  cloth: [0.13, -0.36], parts: [0.13, -0.35], battery: [0.13, -0.33],
+};
+const HELD_SCALE = {
+  torch: 1.6, medkit: 1.15, wood: 1.15, fuel: 1.05,
+  branch: 1.1, planks: 1, metal: 1.2, plastic: 1.3, cloth: 1.15, parts: 1.25, battery: 1.5,
+}; // чуть крупнее, чтобы было видно
 const HIP = -0.04; // в координатах модели: ступни −0.5, макушка 0.5
 const PIVOTS = {
   Torso: [0, HIP, 0],

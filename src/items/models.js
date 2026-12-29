@@ -12,6 +12,7 @@ const geometry = {
 const colors = {
   bark: 0x5a3c24, cut: 0xb98d58, case: 0x9c2b2b, lid: 0xc23b38, white: 0xece9e2,
   steel: 0x4b535e, rubber: 0x23262c, lens: 0xfff0c0, jerry: 0x4f6b32,
+  plank: 0x9a7248, iron: 0x7d8894, blue: 0x3f7fa8, rag: 0x8c7a9c, brass: 0xc29a3c,
 };
 
 /** material(color) задаёт вид: освещаемый в мире или свой для рук. */
@@ -38,6 +39,33 @@ export function createItemModel(kind, material) {
     add('box', material(colors.jerry), 0, 0.19, 0, 0.3, 0.36, 0.16);
     add('box', material(colors.rubber), -0.04, 0.4, 0, 0.14, 0.04, 0.05);
     add('box', material(colors.steel), 0.1, 0.4, 0, 0.06, 0.07, 0.06);
+  } else if (kind === 'branch') {
+    const bark = material(colors.bark);
+    for (const [z, turn] of [[-0.05, 0.12], [0.03, -0.18], [0.07, 0.3]]) {
+      const twig = add('log', bark, 0, 0.03 + z * 0.1, z, 0.28, 1.15, 0.28);
+      twig.rotation.set(0, turn, Math.PI / 2);
+    }
+  } else if (kind === 'planks') {
+    for (let i = 0; i < 3; i++) add('box', material(i === 1 ? colors.cut : colors.plank), i * 0.012, 0.018 + i * 0.033, 0, 0.44, 0.03, 0.11);
+  } else if (kind === 'metal') {
+    add('box', material(colors.iron), 0, 0.015, 0, 0.26, 0.025, 0.18);
+    add('box', material(colors.steel), 0.03, 0.045, 0.01, 0.2, 0.025, 0.07).rotation.y = 0.5;
+    add('box', material(colors.iron), -0.06, 0.06, -0.02, 0.05, 0.05, 0.14);
+  } else if (kind === 'plastic') {
+    add('box', material(colors.blue), 0, 0.09, 0, 0.11, 0.18, 0.11);
+    add('box', material(colors.white), 0, 0.2, 0, 0.05, 0.04, 0.05);
+  } else if (kind === 'cloth') {
+    add('box', material(colors.rag), 0, 0.03, 0, 0.26, 0.055, 0.2);
+    add('box', material(colors.white), 0.02, 0.075, 0, 0.2, 0.035, 0.16).rotation.y = 0.25;
+  } else if (kind === 'parts') {
+    add('box', material(colors.rubber), 0, 0.025, 0, 0.24, 0.045, 0.18);
+    add('grip', material(colors.brass), -0.05, 0.075, 0, 1.3, 0.3, 1.3);
+    add('grip', material(colors.iron), 0.06, 0.07, 0.02, 0.9, 0.28, 0.9);
+  } else if (kind === 'battery') {
+    for (const x of [-0.035, 0.035]) {
+      add('grip', material(colors.brass), x, 0.06, 0, 0.9, 0.55, 0.9);
+      add('grip', material(colors.steel), x, 0.125, 0, 0.35, 0.1, 0.35);
+    }
   } else {
     // Фонарик лежит и смотрит в -z.
     add('grip', material(colors.rubber), 0, 0.05, 0).rotation.x = Math.PI / 2;

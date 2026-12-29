@@ -5,7 +5,7 @@ import { isColor, joinRoster } from '../player/colors.js';
 import { createDrivePredictor } from './drive.js';
 import { createStreams } from './interp.js';
 
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 const STATE_EVERY = 1 / 20;
 const MOVE_EVERY = 1 / 30;
 const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit']);
@@ -33,6 +33,7 @@ export function createHost({ session, transport, roster, selfId, now = clock }) 
   const streams = createStreams(MOVE_EVERY);
   let pending = [];
   let wait = 0;
+  let sentItems = null; // вещи шлём, только когда они изменились: их сотни
 
   const send = (peer, message) => transport.send(peer, JSON.stringify(message));
 
@@ -60,6 +61,7 @@ export function createHost({ session, transport, roster, selfId, now = clock }) 
     player.remote = true;
     peers.set(peer, id);
     streams.drop(id);
+    sentItems = null; // следующий снимок — снова со всеми вещами
     send(peer, { t: 'welcome', color, snap: session.snapshot() });
     session.emit('say', { text: 'Игрок присоединился' });
   }
@@ -112,6 +114,9 @@ export function createHost({ session, transport, roster, selfId, now = clock }) 
       wait = Math.max(0, wait + STATE_EVERY);
       const ts = now();
       const snap = session.snapshot();
+      const items = JSON.stringify(snap.items);
+      if (items === sentItems) delete snap.items;
+      else sentItems = items;
       for (const [peer, id] of peers) {
         send(peer, { t: 'state', ts, snap, events: pending.filter((e) => !e.to || e.to === id) });
       }

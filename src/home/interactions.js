@@ -1,5 +1,5 @@
 // Точки взаимодействия: что написать на кнопке и что сделать по нажатию.
-import { addItem, indexOfKind, isFull, removeItem } from '../items/inventory.js';
+import { addItem, indexOfKind, isFull, removeItem, takeOne } from '../items/inventory.js';
 import { HOME, SPOTS } from './config.js';
 
 const percent = (v) => `${Math.floor(v)}%`;
@@ -9,9 +9,19 @@ const CHARGER_SLOTS = 4;
 
 /** label(...) -> { text, run? } или null. Без run кнопка только сообщает. */
 const POINTS = {
-  panel(home) {
+  panel(home, inv) {
     const d = home.data;
     if (d.activating > 0) return { text: `Включение… ${Math.ceil(d.activating)} с` };
+    const spare = indexOfKind(inv, 'parts');
+    if (d.outage > 0 && spare >= 0) {
+      return {
+        text: 'Починить щиток (запчасти)',
+        run: () => {
+          takeOne(inv, spare);
+          d.outage = 0;
+        },
+      };
+    }
     const block = home.panelBlock();
     if (block) return { text: block };
     if (d.panels) return { text: 'Панели работают' };
@@ -31,6 +41,16 @@ const POINTS = {
         run: () => {
           removeItem(inv, log);
           d.fuel += HOME.logBurn;
+        },
+      };
+    }
+    const twig = indexOfKind(inv, 'branch');
+    if (twig >= 0 && d.fuel <= HOME.maxFuel - HOME.twigBurn) {
+      return {
+        text: d.fuel > 0 ? 'Подбросить веток' : 'Разжечь камин ветками',
+        run: () => {
+          takeOne(inv, twig);
+          d.fuel += HOME.twigBurn;
         },
       };
     }

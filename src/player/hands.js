@@ -33,7 +33,10 @@ export function createHands(camera) {
   camera.add(root);
 
   const models = {};
-  const scales = { torch: 0.52, medkit: 0.34, wood: 0.34, fuel: 0.3 };
+  const scales = {
+    torch: 0.52, medkit: 0.34, wood: 0.34, fuel: 0.3,
+    branch: 0.3, planks: 0.3, metal: 0.38, plastic: 0.42, cloth: 0.36, parts: 0.4, battery: 0.6,
+  };
   let shown = null;
   let raise = 0;
   let time = 0;

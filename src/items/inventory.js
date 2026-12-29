@@ -9,7 +9,28 @@ export const ITEMS = {
   medkit: { name: 'Аптечка' },
   wood: { name: 'Полено' },
   fuel: { name: 'Канистра бензина' },
+  // Припасы складываются стопками: stack — сколько помещается в одну ячейку.
+  branch: { name: 'Ветки', stack: 5 },
+  planks: { name: 'Доски', stack: 5 },
+  metal: { name: 'Металл', stack: 5 },
+  plastic: { name: 'Пластик', stack: 5 },
+  cloth: { name: 'Ткань', stack: 5 },
+  parts: { name: 'Запчасти', stack: 5 },
+  battery: { name: 'Батарейки', stack: 4 },
 };
+
+/** Сколько штук в ячейке. */
+export const amount = (item) => item.n ?? 1;
+export const label = (item) => `${ITEMS[item.kind].name}${amount(item) > 1 ? ` ×${amount(item)}` : ''}`;
+
+/** Поместится ли предмет целиком (стопки добираются до полных). */
+export function canAdd(inv, item) {
+  if (freeSlot(inv) >= 0) return true;
+  const { stack } = ITEMS[item.kind];
+  if (!stack) return false;
+  const room = inv.slots.reduce((sum, i) => sum + (i?.kind === item.kind ? stack - amount(i) : 0), 0);
+  return room >= amount(item);
+}
 
 export const createInventory = () => ({ slots: Array(SIZE).fill(null), held: null });
 
@@ -25,11 +46,31 @@ export function indexOfKind(inv, kind) {
   return inv.slots.findIndex((i) => i?.kind === kind);
 }
 
-/** Кладёт в первый свободный слот (быстрые идут первыми). */
+/** Добирает стопки, остаток кладёт в первый свободный слот (быстрые идут первыми). */
 export function addItem(inv, item) {
-  const index = freeSlot(inv);
-  if (index < 0) return false;
-  inv.slots[index] = item;
+  if (!canAdd(inv, item)) return false;
+  const { stack } = ITEMS[item.kind];
+  if (stack) {
+    let left = amount(item);
+    for (const other of inv.slots) {
+      if (other?.kind !== item.kind) continue;
+      const moved = Math.min(left, stack - amount(other));
+      if (moved > 0) other.n = amount(other) + moved;
+      left -= moved;
+    }
+    if (!left) return true;
+    item.n = left;
+  }
+  inv.slots[freeSlot(inv)] = item;
+  return true;
+}
+
+/** Потратить одну штуку из ячейки. */
+export function takeOne(inv, index) {
+  const item = inv.slots[index];
+  if (!item) return false;
+  if (amount(item) > 1) item.n -= 1;
+  else removeItem(inv, index);
   return true;
 }
 

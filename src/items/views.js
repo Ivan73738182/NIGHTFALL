@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { SPOTS } from '../home/config.js';
 import { createItemModel, worldMaterial } from './models.js';
 
+const NEAR = 30; // метров
+
 export function createItemViews(scene) {
   const group = new THREE.Group();
   scene.add(group);
@@ -22,9 +24,12 @@ export function createItemViews(scene) {
     seen.add(key);
   }
 
-  return function sync(dropped, docked) {
+  return function sync(dropped, docked, eye) {
     seen.clear();
-    for (const { item, pos, yaw = 0 } of dropped) place(item.id, item.kind, pos.x, pos.y, pos.z, yaw);
+    for (const { item, pos, yaw = 0 } of dropped) {
+      // Вещей по миру много: рисуем только те, что рядом.
+      if (Math.hypot(pos.x - eye.x, pos.z - eye.z) < NEAR) place(item.id, item.kind, pos.x, pos.y, pos.z, yaw);
+    }
     docked.forEach((item, i) => {
       place(item.id, item.kind, SPOTS.charger.x + (i % 2 ? 0.09 : -0.09), 0.97,
         SPOTS.charger.z - 0.22 + i * 0.13, Math.PI / 2);

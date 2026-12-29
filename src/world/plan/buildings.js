@@ -139,11 +139,11 @@ function litter(b, seed, count) {
 }
 const F = FLOOR;
 const stool = (x, z) => block('darkwood', x, F, z, 0.4, 0.46, 0.4);
-const crate = (x, z, s = 0.8) => block('cardboard', x, F, z, s, s * 0.8, s);
-const barrel = (x, z, mat = 'red') => block(mat, x, F, z, 0.62, 0.92, 0.62, [part('metal', x, F + 0.92, z, 0.66, 0.04, 0.66)]);
+const crate = (x, z, s = 0.8) => ({ ...block('cardboard', x, F, z, s, s * 0.8, s), tag: 'crate' });
+const barrel = (x, z, mat = 'red') => ({ ...block(mat, x, F, z, 0.62, 0.92, 0.62, [part('metal', x, F + 0.92, z, 0.66, 0.04, 0.66)]), tag: 'barrel' });
 const bench = (x, z, len = 2) => table(x, F, z, len, 0.75, 0.85);
 const stove = (x, z) => block('metal', x, F, z, 0.75, 0.9, 0.65, [part('black', x, F + 0.9, z, 0.55, 0.02, 0.45)]);
-const counter = (x, z, len, depth = 0.7) => block('wood', x, F, z, len, 1, depth, [part('darkwood', x, F + 1, z, len + 0.1, 0.06, depth + 0.1)]);
+const counter = (x, z, len, depth = 0.7) => ({ ...block('wood', x, F, z, len, 1, depth, [part('darkwood', x, F + 1, z, len + 0.1, 0.06, depth + 0.1)]), tag: 'counter' });
 const hay = (x, z, level = 0) => block('yellow', x, F + level, z, 1.2, 0.6, 0.8);
 
 /** Лестница на второй этаж вдоль левой стены: от z1 к −z, наверх на высоту rise. */
@@ -430,7 +430,7 @@ export const BUILDINGS = SITES.map((site) => {
     id: site.id, type: site.type, x: site.x, z: site.z, y: base, rot: site.rot,
     parts: b.parts.map((p) => moveBox(site, base, p)),
     furniture: b.furniture.map((f) => ({
-      coll: f.coll && moveBox(site, base, f.coll), parts: f.parts.map((p) => moveBox(site, base, p)),
+      tag: f.tag, coll: f.coll && moveBox(site, base, f.coll), parts: f.parts.map((p) => moveBox(site, base, p)),
     })),
     doors: b.doors.map((door, i) => moveDoor(site, base, door, `${site.id}:${i}`)),
     roofs: b.roofs,

@@ -11,6 +11,7 @@ export const HOME = {
   chargerDrain: 0.05,
   outageTime: 300,
   logBurn: 90,         // секунд горит одно полено
+  twigBurn: 30,        // а вязанка веток — втрое меньше
   maxFuel: 360,
   maxCarry: 3,
   boxLogs: 3,

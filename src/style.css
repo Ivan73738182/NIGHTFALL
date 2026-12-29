@@ -273,6 +273,23 @@ html, body {
   background: #8fc4ff;
   transform-origin: left;
 }
+.slot .count {
+  position: absolute;
+  right: 5px;
+  bottom: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+.slot.branch { color: #b8956a; }
+.slot.planks { color: #d9ab74; }
+.slot.metal { color: #aab6c4; }
+.slot.plastic { color: #8fc4e0; }
+.slot.cloth { color: #cbb8d8; }
+.slot.parts { color: #e0c46a; }
+.slot.battery { color: #f0d860; }
 .slot.bag { margin-left: 8px; border-radius: 50%; }
 
 #backpack {
