@@ -39,8 +39,8 @@ function paint(x, z, height, out) {
   const { edge, road } = roadAt(x, z);
   if (road && edge < 0.5) out.lerp(ROADS[road.type], THREE.MathUtils.smoothstep(0.5 - edge, 0, 0.7));
   // Вытоптанный двор вокруг зданий.
-  const yard = siteAt(x, z).distance;
-  if (yard < 3) out.lerp(PATH, THREE.MathUtils.smoothstep(3 - yard, 0, 2.5) * 0.8);
+  const { distance: yard, site } = siteAt(x, z);
+  if (yard < 3 && !site.grass) out.lerp(PATH, THREE.MathUtils.smoothstep(3 - yard, 0, 2.5) * 0.8);
   return out.multiplyScalar(0.82 + noise(x * 1.7, z * 1.7) * 0.34);
 }
 

@@ -3,6 +3,7 @@ import { createDoors } from '../interact/doors.js';
 import { box } from '../player/collision.js';
 import { trunksIn } from './flora/plan.js';
 import { buildingBoxes } from './plan/buildings.js';
+import { decorBoxes } from './plan/decor.js';
 import { BUILDING, HOUSE, BASEMENT } from './plan/building.js';
 import { FOREST_COLLIDERS } from './plan/forest.js';
 import { FURNITURE } from './plan/props.js';
@@ -29,7 +30,7 @@ export function createWorld() {
     ...FURNITURE.map((f) => f.coll).filter(Boolean), ...FOREST_COLLIDERS,
   ];
   // Стволов большого мира тысячи: в общий список их не кладём, а берём только соседние.
-  const solidsIn = (minX, minZ, maxX, maxZ) => trunksIn(minX, minZ, maxX, maxZ).concat(buildingBoxes(minX, minZ, maxX, maxZ), BRIDGE_RAILS.filter(
+  const solidsIn = (minX, minZ, maxX, maxZ) => trunksIn(minX, minZ, maxX, maxZ).concat(buildingBoxes(minX, minZ, maxX, maxZ), decorBoxes(minX, minZ, maxX, maxZ), BRIDGE_RAILS.filter(
     (b) => b.max.x >= minX && b.min.x <= maxX && b.max.z >= minZ && b.min.z <= maxZ));
   const trunks = (x, z, reach) => solidsIn(x - reach, z - reach, x + reach, z + reach);
   return {

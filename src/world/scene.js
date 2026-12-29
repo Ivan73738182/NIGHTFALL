@@ -7,6 +7,7 @@ import { createDaylight } from './daylight.js';
 import { createDoorViews } from './doors.js';
 import { createFire } from './fire.js';
 import { createFog } from './fog.js';
+import { createDecorView } from './decorview.js';
 import { createForest } from './forest.js';
 import { createGround } from './ground.js';
 import { createIndicators } from './indicators.js';
@@ -27,6 +28,8 @@ export function createScene(world, renderer) {
   const roads = createRoadView();
   const buildings = createBuildingsView(materials);
   scene.add(buildings.object);
+  const decor = createDecorView(materials);
+  scene.add(decor.object);
   scene.add(roads.object);
   scene.add(ground.object, forest.object, createBuilding(materials), createProps(materials));
   const lighting = createLighting(scene, renderer);
@@ -65,6 +68,7 @@ export function createScene(world, renderer) {
       forest.update(t, camera, home.data.weather);
       doorViews.update(camera.position);
       buildings.update(camera.position, camera.far);
+      decor.update(camera.position, camera.far);
       updateFog(t, camera);
       ground.update(camera.position, camera.far);
       roads.update(dt, home.data.weather);

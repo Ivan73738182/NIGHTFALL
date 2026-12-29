@@ -37,6 +37,8 @@ const GROUND = {
   waste: { grass: 0.2, blades: { dryGrass: 1 }, extra: { rock: 0.028, twigs: 0.04, bush: 0.005, litter: 0.01 } },
 };
 
+const GRASSY = new Set(['grass', 'dryGrass', 'flowers']);
+
 function pick(weights, roll) {
   const entries = Object.entries(weights);
   let at = roll * entries.reduce((n, [, w]) => n + w, 0);
@@ -177,7 +179,9 @@ export function cellPlants(i, j) {
       if (water < 0.3 || FORDS.some((f) => Math.hypot(x - f.x, z - f.z) < 8)) continue;
       // На полотне не растёт ничего, на обочине только трава.
       const { edge } = roadAt(x, z);
-      if (edge < 0.25 || siteAt(x, z).distance < 1) continue;
+      const plot = siteAt(x, z);
+      // На лугу, поляне и кладбище трава остаётся.
+      if (edge < 0.25 || (plot.distance < 1 && !plot.site.grass)) continue;
       if (edge < 1.2) {
         if (roll < 0.35) list.push(item('grass', x, z, rot, scale * 0.8, { rank }));
         continue;
@@ -198,7 +202,11 @@ export function cellPlants(i, j) {
         }
       }
       if (!kind && roll < at + ground.grass) kind = pick(ground.blades, which);
-      if (kind) list.push(item(kind, x, z, rot, scale, { rank }));
+      // На площадках трава низкая и без кустов, чтобы было видно, что там стоит.
+      const low = plot.distance < 1 && plot.site.grass;
+      if (kind && !(low && kind !== 'tallGrass' && !GRASSY.has(kind))) {
+        list.push(low ? item('grass', x, z, rot, scale * 0.55, { rank }) : item(kind, x, z, rot, scale, { rank }));
+      }
     }
   }
   if (plants.size > 260) plants.delete(plants.keys().next().value);

@@ -27,6 +27,18 @@ const LIST = [
   { id: 'shed2', type: 'shed', x: 74, z: -96, w: 5, d: 4 },
 ];
 
+/** Площадки точек интереса: тоже выравниваются и расчищаются. grass — трава на них растёт. */
+const PLACES = [
+  { id: 'glade', type: 'glade', x: -126, z: 54, w: 14, d: 14, grass: true },
+  { id: 'camp', type: 'camp', x: -98, z: -142, w: 11, d: 10, grass: true },
+  { id: 'tower', type: 'tower', x: -72, z: -140, w: 8, d: 9, grass: true },
+  { id: 'cemetery', type: 'cemetery', x: -38, z: 132, w: 13, d: 11, grass: true },
+  { id: 'parking', type: 'parking', x: 27, z: 68, w: 16, d: 12 },
+  { id: 'ruin', type: 'ruin', x: -29, z: -65, w: 9, d: 8, grass: true },
+  { id: 'stop1', type: 'busStop', x: -46, z: 56, w: 5, d: 3 },
+  { id: 'stop2', type: 'busStop', x: 112, z: 34.5, w: 5, d: 3 },
+];
+
 /** Направление фасада в мире для каждого из четырёх поворотов. */
 const FRONTS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
@@ -55,18 +67,25 @@ function facing(site) {
   return { rot, road: near };
 }
 
-export const SITES = LIST.map((site) => {
+const settle = (site) => {
   const { rot, road } = facing(site);
   const hw = (rot % 2 ? site.d : site.w) / 2;
   const hd = (rot % 2 ? site.w : site.d) / 2;
   return { ...site, rot, road, hw, hd };
-});
+};
+
+/** Здания. */
+export const SITES = LIST.map(settle);
+/** Открытые точки интереса. */
+export const SPOTS = PLACES.map(settle);
+/** Все ровные участки мира. */
+export const PLOTS = [...SITES, ...SPOTS];
 
 /** Расстояние от точки до ближайшего участка (0 — внутри) и сам участок. */
 export function siteAt(x, z) {
   let distance = Infinity;
   let site = null;
-  for (const s of SITES) {
+  for (const s of PLOTS) {
     const dx = Math.max(Math.abs(x - s.x) - s.hw, 0);
     const dz = Math.max(Math.abs(z - s.z) - s.hd, 0);
     if (dx > distance || dz > distance) continue;

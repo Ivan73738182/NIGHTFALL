@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-function boxGeometry(b) {
+export function boxGeometry(b) {
   const w = b.max.x - b.min.x;
   const h = b.max.y - b.min.y;
   const d = b.max.z - b.min.z;
