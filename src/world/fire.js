@@ -26,6 +26,9 @@ export function createFire() {
 
   return {
     object: group,
+    showLight(on) {
+      light.visible = on;
+    },
     update(t, fuel) {
       const strength = fuel > 0 ? Math.min(1, 0.4 + fuel / 60) : 0;
       flames.forEach((f, i) => {

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CAR, SEATS } from '../car/car.js';
 import { surfaceHeight } from './plan/terrain.js';
 
-export function createCarView(scene) {
+export function createCarView(scene, lite = false) {
   const car = new THREE.Group();
   scene.add(car);
   const lambert = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
@@ -150,6 +150,7 @@ export function createCarView(scene) {
         if (w.front) w.pivot.rotation.y = -state.steer * CAR.maxSteer;
       }
       beam.intensity = state.lights ? 60 : 0;
+      beam.visible = !lite || state.lights;
       mats.head.color.setHex(state.lights ? 0xfff3d0 : 0x55534a);
       mats.tail.color.setHex(state.lights ? 0xff3028 : 0x5a1412);
       draw(Math.round(Math.abs(state.speed) * 3.6), Math.ceil(state.fuel));

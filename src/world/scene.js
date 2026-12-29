@@ -18,17 +18,20 @@ import { createRoadView } from './roadview.js';
 import { createSky } from './sky.js';
 import { createRain } from './weather.js';
 
-export function createScene(world, renderer) {
+const HOUSE_LIGHT = 26; // метров от дома, дальше его свет не считаем
+
+/** lite — облегчённая сцена для слабых телефонов; выбирается при запуске. */
+export function createScene(world, renderer, lite = false) {
   const scene = new THREE.Scene();
   const materials = createMaterials();
   const forest = createForest();
-  const doorViews = createDoorViews(world.doors, materials);
+  const doorViews = createDoorViews(world.doors, materials, lite);
   scene.add(doorViews.object);
   const ground = createGround();
   const roads = createRoadView();
-  const buildings = createBuildingsView(materials);
+  const buildings = createBuildingsView(materials, lite);
   scene.add(buildings.object);
-  const decor = createDecorView(materials);
+  const decor = createDecorView(materials, lite);
   scene.add(decor.object);
   scene.add(roads.object);
   scene.add(ground.object, forest.object, createBuilding(materials), createProps(materials));
@@ -71,7 +74,7 @@ export function createScene(world, renderer) {
       decor.update(camera.position, camera.far);
       updateFog(t, camera);
       ground.update(camera.position, camera.far);
-      roads.update(dt, home.data.weather);
+      roads.update(dt, home.data.weather, camera.position, camera.far);
       daylight.update(dt, home.data.time, home.data.weather, camera.position);
       sky.update(dt, home.data.time, home.data.weather, camera, scene.background);
       lighting.setPower(on, camera.position);
@@ -84,6 +87,12 @@ export function createScene(world, renderer) {
       materials.lamp.color.setHex(on ? 0xffd9a0 : 0x3a3630);
       materials.green.color.setHex(on ? 0x3ddc7a : 0x4a1414);
       fire.update(t, home.data.fuel);
+      // Далеко от дома лампы и камин ничего не освещают, а считаются в каждом пикселе.
+      if (lite) {
+        const near = Math.hypot(x, z + 12) < HOUSE_LIGHT;
+        lighting.showLamps(near);
+        fire.showLight(near);
+      }
       rain.update(dt, home.data.weather, camera);
     },
   };

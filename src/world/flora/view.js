@@ -5,13 +5,15 @@ import { CELL, cellPlants, cellSolids } from './plan.js';
 
 /** Ближе этого всё остаётся и за спиной: поворот не должен «проявлять» лес. */
 const AROUND = 14;
+/** Плоская мелочь на земле: на слабых телефонах не рисуется вовсе. */
+const LITTER = new Set(['litter', 'moss', 'twigs', 'mushroom', 'flowers']);
 const BLADES = new Set(['grass', 'tallGrass', 'dryGrass', 'flowers', 'litter', 'twigs', 'moss']);
 
 /**
  * eye: {x, z}; dir: {x, z} — куда смотрит камера (по горизонтали), null — во все стороны.
  * cone — косинус половины угла обзора. Возвращает Map «вид|near/far» → предметы.
  */
-export function visiblePlants({ eye, dir, cone, far, treeDetail, plantRange, grass, bushes }) {
+export function visiblePlants({ eye, dir, cone, far, treeDetail, plantRange, grass, bushes, litter = true }) {
   const out = new Map();
   const add = (key, item) => {
     const list = out.get(key);
@@ -40,7 +42,7 @@ export function visiblePlants({ eye, dir, cone, far, treeDetail, plantRange, gra
   each(plantRange, (i, j) => {
     for (const item of cellPlants(i, j)) {
       const d = Math.hypot(item.x - eye.x, item.z - eye.z);
-      if (d > plantRange || !seen(item, d, 1)) continue;
+      if (d > plantRange || !seen(item, d, 1) || (!litter && LITTER.has(item.kind))) continue;
       // rank задан не у всего (участок у дома): тогда берём из положения.
       const rank = item.rank ?? Math.abs((item.x * 12.9898 + item.z * 78.233) % 1);
       if (rank >= (BLADES.has(item.kind) ? grass : bushes)) continue;

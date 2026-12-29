@@ -3,18 +3,21 @@
 export const QUALITY = {
   low: {
     name: 'Низкое', hint: 'Для слабых телефонов (2 ГБ): без теней и сглаживания, простой свет, мало травы, ближе горизонт',
-    pixelRatio: 0.7, antialias: false, shadows: 0, grass: 0.25, bushes: 0.5, treeDetail: 12, plantRange: 16, lamps: 2,
-    friendLights: 1, far: 34, fogMin: 0.06, mist: 0, clouds: 0, rain: 150, liteModels: true, adaptive: true,
+    pixelRatio: 0.7, antialias: false, shadows: 0, grass: 0.14, bushes: 0.3, treeDetail: 8, plantRange: 13, lamps: 2,
+    friendLights: 1, far: 32, fogMin: 0.064, mist: 0, clouds: 0, rain: 120, liteModels: true, adaptive: true,
+    litter: false,
   },
   medium: {
     name: 'Среднее', hint: 'Баланс: мягкие тени поменьше, половина травы, обычный свет',
     pixelRatio: 1.1, antialias: true, shadows: 1024, grass: 0.55, bushes: 1, treeDetail: 22, plantRange: 24, lamps: 3,
     friendLights: 2, far: 52, fogMin: 0.032, mist: 13, clouds: 9, rain: 300, liteModels: false, adaptive: true,
+    litter: true,
   },
   high: {
     name: 'Высокое', hint: 'Всё включено: чёткие тени, густая трава, все лампы, дальний лес',
     pixelRatio: 1.5, antialias: true, shadows: 2048, grass: 1, bushes: 1, treeDetail: 30, plantRange: 34, lamps: 5,
     friendLights: 3, far: 70, fogMin: 0, mist: 26, clouds: 18, rain: 500, liteModels: false, adaptive: false,
+    litter: true,
   },
 };
 

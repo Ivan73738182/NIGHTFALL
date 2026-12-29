@@ -147,8 +147,8 @@ export function createForest() {
       refresh(camera);
     },
     /** grass, bushes — доля 0…1; treeDetail и plantRange — метры. */
-    setDetail({ grass, bushes, treeDetail, plantRange }) {
-      detail = { grass, bushes, treeDetail, plantRange };
+    setDetail({ grass, bushes, treeDetail, plantRange, litter }) {
+      detail = { grass, bushes, treeDetail, plantRange, litter };
       last = null;
     },
   };

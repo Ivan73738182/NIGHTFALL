@@ -52,7 +52,7 @@ const session = createSession();
 const { world, home, car, monster, director, items } = session;
 const {
   scene, update: updateScene, flash, refresh: refreshLight, setQuality,
-} = createScene(world, renderer);
+} = createScene(world, renderer, QUALITY[booted].liteModels);
 const ambience = createAmbience();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
 const updateCamera = createCameraRig(camera, world.boxes);
@@ -117,7 +117,7 @@ camera.add(torchLight, torchLight.target);
 scene.add(camera);
 const updateHands = createHands(camera);
 const syncItems = createItemViews(scene);
-const carView = createCarView(scene);
+const carView = createCarView(scene, QUALITY[booted].liteModels);
 const syncPrints = createPrintsView(scene, world.groundAt);
 const preview = createAvatar(scene); // персонаж на экране «Персонаж»
 const remotes = createRemotes(scene);
@@ -737,13 +737,17 @@ function renderMenu(now, dt) {
 }
 
 let frames = 0;
+let busy = 0; // сколько миллисекунд процессор занят кадрами
 let framesAt = performance.now();
 
 function countFrame(now) {
   frames += 1;
   if (now - framesAt < 500) return;
   const fps = (frames * 1000) / (now - framesAt);
-  fpsLabel.textContent = `${Math.round(fps)} FPS`;
+  // Подробности помогают понять, что тормозит: вызовы отрисовки, треугольники, время кадра.
+  const { calls = 0, triangles = 0 } = renderer.info?.render ?? {};
+  fpsLabel.textContent = `${Math.round(fps)} FPS · ${calls} выз · ${Math.round(triangles / 1000)}т · ${Math.round(busy / frames)} мс`;
+  busy = 0;
   // Долгая пауза (свернули игру) — не повод снижать чёткость.
   if (mode === 'game' && now - framesAt < 1500 && QUALITY[settings.quality].adaptive) {
     const next = autoScale.sample(fps, settings.fps);
@@ -758,6 +762,7 @@ function countFrame(now) {
 
 let last = performance.now();
 let accumulator = 0;
+let promptAt = 0;
 
 // Заставка уходит, когда мир уже нарисован: первые кадры самые долгие (компилируются шейдеры).
 const loading = document.querySelector('#loading');
@@ -826,18 +831,26 @@ function tick(command) {
   }
 }
 
+/** Отрисовка кадра. На слабых телефонах выключенный фонарь не должен стоить ничего. */
+function draw(started) {
+  if (QUALITY[booted].liteModels) torchLight.visible = torchLight.intensity > 0;
+  renderer.render(scene, camera);
+  busy += performance.now() - started;
+}
+
 // Физика идёт с фиксированным шагом, картинка интерполируется между тиками.
 renderer.setAnimationLoop((now) => {
   // Ограничение кадров: бережёт батарею и греет меньше.
   if (settings.fps === 30 && now - last < 1000 / 30 - 2) return;
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
   last = now;
+  const started = performance.now();
   countFrame(now);
   finishLoading();
   // В комнате мир не останавливается, пока открыто меню.
   if (mode !== 'game' && !net) {
     if (mode === 'menu') renderMenu(now, dt);
-    renderer.render(scene, camera);
+    draw(started);
     return;
   }
   if (net?.role !== 'guest' && (autosaveIn -= dt) <= 0) save();
@@ -865,7 +878,10 @@ renderer.setAnimationLoop((now) => {
   monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, me.body.pos, dt);
   syncPrints(director.data.prints);
   carView.update(carSmooth, car.state);
-  updatePrompt();
+  if (now - promptAt >= 100) {
+    promptAt = now;
+    updatePrompt();
+  }
   const watched = me.vitals.state === 'dead' && spectating ? session.players.get(spectating) : null;
   if (watched) spectate(watched, dt);
   else if (seatIndex() >= 0) {
@@ -883,7 +899,7 @@ renderer.setAnimationLoop((now) => {
   updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);
   updateScene(now / 1000, dt, camera, home, director.data.flicker);
   ambience.update(dt, camera.position, home);
-  renderer.render(scene, camera);
+  draw(started);
 });
 
 applySettings();

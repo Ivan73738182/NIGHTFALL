@@ -1,5 +1,6 @@
 // Дороги, мосты и лужи на экране. Формы и рисунок — в ./plan.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { puddleSpots } from './plan/roads.js';
 import { bridgeParts, puddleShape, roadStrips } from './plan/roadshape.js';
 import { ROAD_STYLES, roadTexture } from './plan/roadtextures.js';
@@ -26,18 +27,28 @@ export function createRoadView() {
     map: texture(roadTexture(name)), alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   })]));
 
+  // Куски полотна склеены по участкам 64 × 64 м: вместо сотни вызовов — несколько.
+  const cells = new Map();
   for (const strip of roadStrips()) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(strip.position, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(strip.uv, 2));
     geometry.setIndex(strip.index);
     geometry.computeVertexNormals();
-    geometry.computeBoundingSphere();
     const style = strip.type === 'asphalt' && strip.broken ? 'asphaltBroken' : strip.type;
+    const key = `${style}:${Math.floor(strip.position[0] / 64)}:${Math.floor(strip.position[2] / 64)}`;
+    if (!cells.has(key)) cells.set(key, { style, list: [] });
+    cells.get(key).list.push(geometry);
+  }
+  const tiles = [...cells.values()].map(({ style, list }) => {
+    const geometry = mergeGeometries(list);
+    list.forEach((g) => g.dispose());
+    geometry.computeBoundingSphere();
     const mesh = new THREE.Mesh(geometry, surfaces[style]);
     mesh.receiveShadow = true;
     group.add(mesh);
-  }
+    return mesh;
+  });
 
   const unit = new THREE.BoxGeometry(1, 1, 1);
   const dummy = new THREE.Object3D();
@@ -89,7 +100,11 @@ export function createRoadView() {
   const wet = new THREE.Color(WET);
   return {
     object: group,
-    update(dt, weather) {
+    update(dt, weather, eye, far) {
+      for (const tile of tiles) {
+        const { center, radius } = tile.geometry.boundingSphere;
+        tile.visible = Math.hypot(eye.x - center.x, eye.z - center.z) - radius < far;
+      }
       const rain = weather === 'rain' || weather === 'storm';
       // Мокнет быстро, сохнет долго.
       wetness = Math.max(0, Math.min(1, wetness + (rain ? dt / 12 : -dt / 60)));

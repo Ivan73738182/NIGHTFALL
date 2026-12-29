@@ -38,7 +38,15 @@ export function createWorld() {
     boxes,
     trunks,
     /** Всё, во что можно упереться рядом с точкой. */
-    around: (pos, reach = 3) => boxes.concat(trunks(pos.x, pos.z, reach)),
+    around(pos, reach = 3) {
+      // Из дома и участка тоже берём только соседнее: шаг игрока перебирает список много раз за кадр.
+      const found = trunks(pos.x, pos.z, reach);
+      const r = reach + 1;
+      for (const b of boxes) {
+        if (b.max.x >= pos.x - r && b.min.x <= pos.x + r && b.max.z >= pos.z - r && b.min.z <= pos.z + r) found.push(b);
+      }
+      return found;
+    },
     /** Всё, что может заслонить вид от a до b. */
     between: (a, b) => boxes.concat(solidsIn(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z))),
     groundAt: floorAt,

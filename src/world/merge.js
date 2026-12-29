@@ -18,17 +18,39 @@ export function boxGeometry(b) {
   return geometry;
 }
 
-export function mergedBoxes(parts, materials) {
+// Один общий материал с цветом в вершинах на весь набор материалов.
+const tinted = new WeakMap();
+const GRAIN = 0.8; // текстуры чуть затемняют цвет: без них делаем то же самое
+
+/**
+ * Склеивает геометрии [{ name, geometry }] в меши по материалам.
+ * lite — все непрозрачные в один меш с цветом в вершинах: на слабых телефонах вызовов в разы меньше.
+ */
+export function mergeNamed(list, materials, lite = false) {
   const groups = new Map();
-  for (const part of parts) {
-    if (!groups.has(part.material)) groups.set(part.material, []);
-    groups.get(part.material).push(boxGeometry(part));
+  for (const { name, geometry } of list) {
+    let key = name;
+    if (lite && name !== 'glass' && name !== 'lamp') {
+      const { color } = materials[name];
+      const count = geometry.attributes.position.count;
+      const data = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) data.set([color.r * GRAIN, color.g * GRAIN, color.b * GRAIN], i * 3);
+      geometry.setAttribute('color', new THREE.BufferAttribute(data, 3));
+      key = '';
+    }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(geometry);
   }
   return [...groups].map(([name, geometries]) => {
-    const mesh = new THREE.Mesh(mergeGeometries(geometries), materials[name]);
+    if (!name && !tinted.has(materials)) tinted.set(materials, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const mesh = new THREE.Mesh(mergeGeometries(geometries), name ? materials[name] : tinted.get(materials));
     mesh.castShadow = name !== 'glass' && name !== 'lamp';
     mesh.receiveShadow = true;
     geometries.forEach((g) => g.dispose());
     return mesh;
   });
+}
+
+export function mergedBoxes(parts, materials, lite = false) {
+  return mergeNamed(parts.map((part) => ({ name: part.material, geometry: boxGeometry(part) })), materials, lite);
 }

@@ -4,13 +4,13 @@ import { mergedBoxes } from './merge.js';
 import { BUILDINGS } from './plan/buildings.js';
 import { roofShape } from './plan/roofshape.js';
 
-export function createBuildingsView(materials) {
+export function createBuildingsView(materials, lite = false) {
   const group = new THREE.Group();
   const gable = materials.roof.clone();
   gable.side = THREE.DoubleSide;
   const views = BUILDINGS.map((building) => {
     const own = new THREE.Group();
-    own.add(...mergedBoxes([...building.parts, ...building.furniture.flatMap((f) => f.parts)], materials));
+    own.add(...mergedBoxes([...building.parts, ...building.furniture.flatMap((f) => f.parts)], materials, lite));
     for (const roof of building.roofs) {
       const shape = roofShape(building, roof);
       const geometry = new THREE.BufferGeometry();

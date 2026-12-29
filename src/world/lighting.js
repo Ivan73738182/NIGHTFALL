@@ -44,6 +44,9 @@ export function createLighting(scene, renderer) {
     hemi,
     sun: moon,
     setLamps,
+    showLamps(on) {
+      for (const light of pool) light.visible = on;
+    },
     /** size — сторона карты теней, 0 — без теней. */
     setShadows(size) {
       moon.castShadow = size > 0;

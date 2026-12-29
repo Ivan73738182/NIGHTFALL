@@ -47,9 +47,21 @@ export function createNav(boxes, groundAt, waterAt, solidsAt) {
   // Воду и стволы проверяем по мере надобности: 0 — ещё не смотрели, 1 — можно, 2 — нельзя.
   const seen = waterAt || solidsAt ? new Uint8Array(SIZE * SIZE) : null;
   // Мешает то, что выше колена и ниже головы: пол и притолоки дверей не в счёт.
+  // Коробки берём сразу на участок 8 × 8 м: по клетке на запрос монстр подвешивал кадр.
+  const TILE = 8;
+  const tiles = new Map();
+  const solidsNear = (x, z) => {
+    const i = Math.floor(x / TILE);
+    const j = Math.floor(z / TILE);
+    const key = (i + 512) * 4096 + (j + 512);
+    let list = tiles.get(key);
+    if (!list) tiles.set(key, list = solidsAt((i + 0.5) * TILE, (j + 0.5) * TILE, TILE / 2 + r + 0.1));
+    return list;
+  };
   const trunkAt = (x, z) => {
+    if (!solidsAt) return false;
     const ground = groundAt(x, z);
-    return solidsAt?.(x, z, r).some((b) => b.max.y > ground + 0.3 && b.min.y < ground + 1.9 &&
+    return solidsNear(x, z).some((b) => b.max.y > ground + 0.3 && b.min.y < ground + 1.9 &&
       x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r);
   };
   const passable = (i, j) => {
