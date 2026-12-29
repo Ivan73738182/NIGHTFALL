@@ -1,5 +1,6 @@
 // Звуки синтезируются на лету через WebAudio: ни одного файла в APK.
 import { inSafeZone } from '../monster/nav.js';
+import { shelterAt } from '../world/plan/sites.js';
 
 export function createAmbience() {
   let ctx = null;
@@ -205,7 +206,7 @@ export function createAmbience() {
     update(dt, pos, home) {
       if (!ctx || ctx.state !== 'running') return;
       drone.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
-      indoors = inSafeZone(pos.x, pos.z);
+      indoors = inSafeZone(pos.x, pos.z) || shelterAt(pos.x, pos.z);
       const { weather, fuel } = home.data;
       const wet = weather === 'storm' ? 0.22 : weather === 'rain' ? 0.12 : 0;
       const underground = pos.y < 0;

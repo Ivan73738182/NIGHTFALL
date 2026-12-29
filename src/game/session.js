@@ -340,6 +340,7 @@ export function createSession() {
         items.spawn('fuel', CANISTERS[0]);
       }
     }
+    breakDoors();
     world.doors.update(dt, [...actors(), ...car.bodyPoints()]);
     const driver = everyone.find((p) => seatOf(p) === 0);
     const input = !driver ? {} : driver.remote ? driver.drive
@@ -391,6 +392,19 @@ export function createSession() {
     const out = outbox;
     outbox = [];
     return out;
+  }
+
+  /** Монстр распахивает двери заброшенных домов: от него там не запереться. */
+  function breakDoors() {
+    if (monster.state === 'away') return;
+    for (const door of world.doors.list) {
+      const d = door.def;
+      if (door.open || !d.outer || Math.abs(monster.pos.y - d.y) > 1) continue;
+      const x = d.axis === 'x' ? d.at : d.fixed;
+      const z = d.axis === 'x' ? d.fixed : d.at;
+      // Сам монстр в проёме не мешает створке: в actors только игроки.
+      if (Math.hypot(monster.pos.x - x, monster.pos.z - z) < 1.3 && world.doors.set(d.id, true, actors())) emit('door', { open: true });
+    }
   }
 
   /** Всё, что видят остальные телефоны. */
@@ -471,7 +485,7 @@ export function createSession() {
 
   /** Начать ночь заново для всех, кто в комнате. */
   function restart() {
-    for (const door of world.doors.list) world.doors.set(door.def.id, false);
+    world.doors.restore({});
     home.reset();
     director.reset();
     monster.reset();

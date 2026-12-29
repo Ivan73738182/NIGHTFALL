@@ -1,6 +1,7 @@
 // Дождь: короткие штрихи вокруг камеры. Под крышей капель нет.
 import * as THREE from 'three';
 import { inSafeZone } from '../monster/nav.js';
+import { shelterAt } from './plan/sites.js';
 import { createRandom } from './plan/random.js';
 
 const DROPS = 500;
@@ -37,7 +38,7 @@ export function createRain() {
         if (d.y < 0) d.y += HEIGHT;
         const x = wrap(d.x, camera.position.x);
         const z = wrap(d.z, camera.position.z);
-        const covered = inSafeZone(x, z) && d.y < 8;
+        const covered = (inSafeZone(x, z) || shelterAt(x, z)) && d.y < 8;
         const y = covered ? -10 : d.y;
         positions.set([x, y, z, x + 0.03, y + 0.35, z], i * 6);
       }

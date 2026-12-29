@@ -78,13 +78,13 @@ test('закрытые двери не пропускают, открытые п
     const d = door.def;
     for (const open of [false, true]) {
       const w = createWorld();
-      if (open) assert.ok(w.doors.set(d.id, true));
+      w.doors.set(d.id, open);
       w.doors.update(2);
       const along = d.id === 'front' ? 0 : d.at + 0.05;
       const start = d.axis === 'x' ? { x: along, z: d.fixed + 0.6 } : { x: d.fixed + 0.6, z: along };
       const yaw = d.axis === 'x' ? 0 : Math.PI / 2;
-      const p = createPlayer({ ...start, y: d.y + 0.02 });
-      for (let i = 0; i < 36; i++) stepPlayer(p, { ...idle, yaw, moveY: 1 }, TICK, w.boxes, w.groundAt);
+      const p = createPlayer({ ...start, y: d.y + (d.outer ? 0.07 : 0.02) });
+      for (let i = 0; i < 36; i++) stepPlayer(p, { ...idle, yaw, moveY: 1 }, TICK, w.around(p.pos), w.groundAt);
       const passed = (d.axis === 'x' ? p.pos.z : p.pos.x) < d.fixed - 0.2;
       assert.equal(passed, open, `${d.id} open=${open} pos=${JSON.stringify(p.pos)}`);
     }

@@ -30,9 +30,16 @@ export function createDoorViews(doors, materials) {
     return pivot;
   });
 
-  function update() {
+  function update(eye) {
     doors.list.forEach((door, i) => {
       const { def } = door;
+      // Далёкие двери не рисуем: их десятки.
+      if (eye) {
+        const x = def.axis === 'x' ? def.at : def.fixed;
+        const z = def.axis === 'x' ? def.fixed : def.at;
+        views[i].visible = !def.outer || Math.hypot(eye.x - x, eye.z - z) < 60;
+        if (!views[i].visible) return;
+      }
       const t = door.progress * door.progress * (3 - 2 * door.progress);
       if (def.kind === 'slide') {
         views[i].position.y = def.y + t * (def.h - 0.12);

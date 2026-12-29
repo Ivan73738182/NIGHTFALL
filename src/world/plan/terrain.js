@@ -1,6 +1,7 @@
 // Форма земли и тропинки. Чистые функции: общие для физики и рендера.
 import { relief, WATER_LEVEL } from './geography.js';
-import { bridgeRails, createGrading } from './roads.js';
+import { bridgeRails, createGrading, roadAt } from './roads.js';
+import { SITES } from './sites.js';
 
 /** Половина стороны всего мира: карта 480 × 480 м. */
 export const HALF_SIZE = 240;
@@ -66,8 +67,28 @@ export const BRIDGE_RAILS = bridgeRails(BRIDGES);
 /** Высота настила моста в точке или null. */
 export const deckAt = grading.deckAt;
 
+const graded = (x, z) => grading.height(x, z, landHeight(x, z));
+
+const PAD_FLAT = 4; // метров ровной земли вокруг здания
+const PAD_SLOPE = 8;
+/** Высота пола каждого участка: между его серединой и дорогой, но не ниже берега. */
+export const PADS = new Map(SITES.map((s) => [s.id, Math.max(WATER_LEVEL + 0.6, (graded(s.x, s.z) + s.road.h) / 2)]));
+
 export function groundHeight(x, z) {
-  return grading.height(x, z, landHeight(x, z));
+  let h = graded(x, z);
+  // Под самим зданием пол задаёт только его участок: соседние площадки не мешают.
+  const own = SITES.find((s) => Math.abs(x - s.x) <= s.hw + 1.5 && Math.abs(z - s.z) <= s.hd + 1.5);
+  if (own) return h + (PADS.get(own.id) - h) * smooth(roadAt(x, z).edge / 3);
+  for (const s of SITES) {
+    const dx = Math.abs(x - s.x) - s.hw - PAD_FLAT;
+    if (dx >= PAD_SLOPE) continue;
+    const dz = Math.abs(z - s.z) - s.hd - PAD_FLAT;
+    if (dz >= PAD_SLOPE) continue;
+    let k = 1 - smooth(Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) / PAD_SLOPE);
+    k *= smooth(roadAt(x, z).edge / 3); // дорогу площадка не трогает
+    h += (PADS.get(s.id) - h) * k;
+  }
+  return h;
 }
 
 /** То, по чему идут и едут: настил моста или земля. */

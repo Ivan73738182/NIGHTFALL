@@ -2,6 +2,7 @@
 // Состояние — простой объект { id: true/false }, его позже можно слать по LAN.
 import { PLAYER } from '../config.js';
 import { overlaps } from '../player/collision.js';
+import { OUTER_DOORS } from '../world/plan/buildings.js';
 import { DOORS } from '../world/plan/doors.js';
 
 const THICK = 0.1;
@@ -34,9 +35,11 @@ function openBox(d) {
 }
 
 export function createDoors() {
-  const list = DOORS.map((def) => {
-    const coll = closedBox(def);
-    return { def, open: false, progress: 0, solidOpen: false, coll };
+  const list = [...DOORS, ...OUTER_DOORS].map((def) => {
+    const open = Boolean(def.open);
+    // breakable — монстр распахнёт такую дверь сам, поэтому путь он строит сквозь неё.
+    const coll = { ...(open ? openBox(def) : closedBox(def)), breakable: Boolean(def.outer) };
+    return { def, open, progress: open ? 1 : 0, solidOpen: open, coll };
   });
 
   function occupied(box, actors) {
@@ -69,7 +72,7 @@ export function createDoors() {
     /** Из сохранения: двери сразу в нужном положении. */
     restore(saved = {}) {
       for (const door of list) {
-        door.open = Boolean(saved[door.def.id]);
+        door.open = Boolean(saved[door.def.id] ?? door.def.open);
         door.progress = door.open ? 1 : 0;
         place(door, door.open);
       }

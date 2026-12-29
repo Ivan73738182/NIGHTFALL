@@ -4,15 +4,15 @@ import { part } from './parts.js';
 import { createRandom } from './random.js';
 
 const solid = part;
-const item = (coll, parts) => ({ coll, parts });
+export const item = (coll, parts) => ({ coll, parts });
 const legs = (x, y, z, w, d, h, t = 0.08) => [-1, 1].flatMap((sx) => [-1, 1].map((sz) =>
   solid('darkwood', x + sx * (w / 2 - t), y, z + sz * (d / 2 - t), t, h, t)));
 
-function table(x, y, z, w = 1.5, d = 0.9, h = 0.72) {
+export function table(x, y, z, w = 1.5, d = 0.9, h = 0.72) {
   return item(box(x, y, z, w, h + 0.08, d), [solid('wood', x, y + h, z, w, 0.08, d), ...legs(x, y, z, w, d, h)]);
 }
 
-function chair(x, y, z, back = -1) {
+export function chair(x, y, z, back = -1) {
   return item(box(x, y, z, 0.46, 0.55, 0.46), [
     solid('wood', x, y + 0.42, z, 0.46, 0.06, 0.46),
     solid('wood', x, y + 0.48, z + back * 0.2, 0.46, 0.5, 0.05),
@@ -20,14 +20,14 @@ function chair(x, y, z, back = -1) {
   ]);
 }
 
-function cabinet(x, y, z, w, d, h = 1.9) {
+export function cabinet(x, y, z, w, d, h = 1.9) {
   return item(box(x, y, z, w, h, d), [
     solid('darkwood', x, y, z, w, h, d),
     solid('wood', x, y + h, z, w + 0.06, 0.06, d + 0.06),
   ]);
 }
 
-function bed(x, y, z, w = 1.3) {
+export function bed(x, y, z, w = 1.3) {
   return item(box(x, y, z, w, 0.65, 2.1), [
     solid('darkwood', x, y + 0.15, z, w, 0.22, 2.1),
     solid('cloth', x, y + 0.37, z + 0.12, w - 0.1, 0.18, 1.82),
@@ -38,7 +38,7 @@ function bed(x, y, z, w = 1.3) {
 }
 
 /** Диван: спинка со стороны +z. */
-function sofa(x, y, z, w = 2.4) {
+export function sofa(x, y, z, w = 2.4) {
   return item(box(x, y, z, w, 0.9, 0.95), [
     solid('fabric', x, y + 0.08, z - 0.1, w - 0.36, 0.34, 0.7),
     solid('fabric', x, y + 0.08, z + 0.36, w - 0.36, 0.82, 0.22),
@@ -49,7 +49,7 @@ function sofa(x, y, z, w = 2.4) {
 }
 
 /** Стеллаж с коробками. along — вдоль какой оси тянется. */
-function rack(x, y, z, length, along = 'x') {
+export function rack(x, y, z, length, along = 'x') {
   const w = along === 'x' ? length : 0.55;
   const d = along === 'x' ? 0.55 : length;
   const parts = [];
@@ -70,10 +70,10 @@ function rack(x, y, z, length, along = 'x') {
   return item(box(x, y, z, w, 2, d), parts);
 }
 
-const block = (material, x, y, z, w, h, d, extra = []) =>
+export const block = (material, x, y, z, w, h, d, extra = []) =>
   item(box(x, y, z, w, h, d), [solid(material, x, y, z, w, h, d), ...extra]);
 
-const rug = (material, x, y, z, w, d) => item(null, [solid(material, x, y, z, w, 0.006, d)]);
+export const rug = (material, x, y, z, w, d) => item(null, [solid(material, x, y, z, w, 0.006, d)]);
 
 const F = 0.012;
 const U = 3.2;

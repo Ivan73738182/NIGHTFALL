@@ -8,6 +8,7 @@ import { HALF_SIZE } from '../world/plan/terrain.js';
 const HOME_RANGE = 27; // метров: пока люди дома, он бродит вокруг участка
 const LOST_PREY = 90; // дальше этого он переносится ближе к добыче
 import { CIRCUIT, LAIR, MONSTER, WINDOWS } from './config.js';
+import { shelterAt } from '../world/plan/sites.js';
 import { createNav, inSafeZone } from './nav.js';
 import { hears, lineOfSight, sense } from './senses.js';
 
@@ -93,7 +94,7 @@ export function createMonster(world, seed = 5) {
 
   /** Звук в точке: дверь, шум вещей. Дойдёт ли — решают расстояние и стены. */
   m.hear = (point, radius = MONSTER.doorHear) => {
-    if (m.state !== 'away' && hears(m.pos, point, radius, world.boxes)) sound = { x: point.x, y: point.y, z: point.z };
+    if (m.state !== 'away' && hears(m.pos, point, radius, inWay(m.pos, point))) sound = { x: point.x, y: point.y, z: point.z };
   };
 
   function randomPoint(cx, cz, radius) {
@@ -235,7 +236,7 @@ export function createMonster(world, seed = 5) {
       const range = rnd(38, 48);
       const x = target.pos.x + Math.sin(angle) * range;
       const z = target.pos.z + Math.cos(angle) * range;
-      if (!nav.isFreeAt(x, z) || inSafeZone(x, z, 4)) continue;
+      if (!nav.isFreeAt(x, z) || inSafeZone(x, z, 4) || shelterAt(x, z)) continue;
       place({ x, z });
       path = [];
       grace = MONSTER.spawnGrace;

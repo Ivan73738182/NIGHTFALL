@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { inSafeZone } from '../monster/nav.js';
 import { createBuilding } from './building.js';
+import { createBuildingsView } from './buildingview.js';
+import { shelterAt } from './plan/sites.js';
 import { createDaylight } from './daylight.js';
 import { createDoorViews } from './doors.js';
 import { createFire } from './fire.js';
@@ -23,6 +25,8 @@ export function createScene(world, renderer) {
   scene.add(doorViews.object);
   const ground = createGround();
   const roads = createRoadView();
+  const buildings = createBuildingsView(materials);
+  scene.add(buildings.object);
   scene.add(roads.object);
   scene.add(ground.object, forest.object, createBuilding(materials), createProps(materials));
   const lighting = createLighting(scene, renderer);
@@ -59,7 +63,8 @@ export function createScene(world, renderer) {
       // Мигание: свет есть, но на мгновения пропадает.
       const on = home.powered() && !(flicker > 0 && Math.sin(t * 43) + Math.sin(t * 17) < -0.3);
       forest.update(t, camera, home.data.weather);
-      doorViews.update();
+      doorViews.update(camera.position);
+      buildings.update(camera.position, camera.far);
       updateFog(t, camera);
       ground.update(camera.position, camera.far);
       roads.update(dt, home.data.weather);
@@ -68,7 +73,7 @@ export function createScene(world, renderer) {
       lighting.setPower(on, camera.position);
       // Внутри дома небо почти не светит: без ламп по-настоящему темно.
       const { x, y, z } = camera.position;
-      const inside = inSafeZone(x, z) ? (on ? 0.75 : 0.38) * (y < 0 ? 0.7 : 1) : 1;
+      const inside = inSafeZone(x, z) ? (on ? 0.75 : 0.38) * (y < 0 ? 0.7 : 1) : shelterAt(x, z) ? 0.5 : 1;
       indoorLight += (inside - indoorLight) * Math.min(1, dt * 4);
       lighting.hemi.intensity *= indoorLight;
       indicators.update(t, home);
