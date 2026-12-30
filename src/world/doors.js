@@ -1,5 +1,6 @@
 // Как выглядят двери. Угол берём из состояния.
 import * as THREE from 'three';
+import { BRACEABLE } from '../craft/recipes.js';
 import { mergeNamed } from './merge.js';
 
 export function createDoorViews(doors, materials, lite = false) {
@@ -29,12 +30,27 @@ export function createDoorViews(doors, materials, lite = false) {
     // Дверь — один-три меша вместо семи отдельных брусков.
     pivot.add(...mergeNamed(list, materials, lite));
     group.add(pivot);
+    // Доски, которыми дверь укрепили: набиты изнутри.
+    if (BRACEABLE.includes(def.id)) {
+      const planks = [];
+      for (const [y, tilt] of [[0.75, 0.16], [1.5, -0.12]]) {
+        const geometry = new THREE.BoxGeometry(w + 0.1, 0.16, 0.2).rotateZ(tilt).translate(w / 2, y, 0);
+        planks.push({ name: 'wood', geometry });
+      }
+      const bars = new THREE.Group();
+      bars.add(...mergeNamed(planks, materials, lite));
+      bars.visible = false;
+      pivot.add(bars);
+      pivot.userData.bars = bars;
+    }
     return pivot;
   });
 
-  function update(eye) {
+  function update(eye, braced = {}) {
     doors.list.forEach((door, i) => {
       const { def } = door;
+      const { bars } = views[i].userData;
+      if (bars) bars.visible = Boolean(braced[def.id]);
       // Далёкие двери не рисуем: их десятки.
       if (eye) {
         const x = def.axis === 'x' ? def.at : def.fixed;

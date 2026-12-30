@@ -2,6 +2,7 @@
 // Одиночная игра и хост выполняют step() и act(); гость только повторяет снимки хоста
 // и сам двигает своего персонажа (stepLocal).
 import { createCar, SEATS, toWorld } from '../car/car.js';
+import { benchNear, BRACEABLE, costText, craft, missing, RECIPES, REPAIRS, spend } from '../craft/recipes.js';
 import { createDirector } from '../events/director.js';
 import { findInteraction } from '../home/interactions.js';
 import { createHome } from '../home/state.js';
@@ -14,6 +15,7 @@ import { lineOfSight } from '../monster/senses.js';
 import { createPlayer, stepPlayer } from '../player/physics.js';
 import { createVitals, damage, makeNoise, NOISE, stepVitals, VITALS } from '../player/vitals.js';
 import { createWorld } from '../world/collision.js';
+import { STREET_LAMPS } from '../world/plan/lamps.js';
 
 export const MAX_PLAYERS = 4;
 const HEAL = 50; // здоровья за одну аптечку
@@ -185,9 +187,28 @@ export function createSession() {
       };
     }
 
+    const lamp = brokenLampNear(p);
+    if (lamp) return lamp;
+
     const door = world.doors.target(pos, yaw);
-    if (!door) return selfUse(p);
+    if (!door) return selfUse(p) ?? (benchNear(pos) ? { key: 'bench', text: 'Верстак', run: () => {} } : null);
     const { id: doorId, kind, axis, at, fixed, y } = door.def;
+    // С досками в руке у закрытой двери дома — укрепить.
+    if (heldItem(inv)?.kind === 'planks' && !door.open && BRACEABLE.includes(doorId) && !home.data.braced[doorId]) {
+      const lack = missing(inv, REPAIRS.brace);
+      if (lack.length) return { key: 'brace', text: `Укрепить дверь: не хватает ${costText(lack)}` };
+      return {
+        key: `brace:${doorId}`,
+        text: 'Укрепить дверь (доски 3, металл 1)',
+        run: () => {
+          if (!spend(inv, REPAIRS.brace)) return;
+          home.data.braced[doorId] = 1;
+          emit('craft');
+          makeNoise(p.vitals, NOISE.door);
+          say('Дверь укреплена', p.id);
+        },
+      };
+    }
     return {
       key: `door:${doorId}`,
       text: `${door.open ? 'Закрыть' : 'Открыть'} ${kind === 'slide' ? 'ворота' : 'дверь'}`,
@@ -197,6 +218,26 @@ export function createSession() {
         makeNoise(p.vitals, NOISE.door);
         p.doorNoise = 1;
         monster.hear(axis === 'x' ? { x: at, y, z: fixed } : { x: fixed, y, z: at });
+      },
+    };
+  }
+
+  /** Разбитый фонарь под боком: починить или узнать, чего не хватает. */
+  function brokenLampNear(p) {
+    const { pos } = p.body;
+    const index = STREET_LAMPS.findIndex((l, i) => l.broken && !home.data.fixedLamps[i]
+      && Math.abs(l.ground - pos.y) < 1.2 && Math.hypot(l.postX - pos.x, l.postZ - pos.z) < 1.4);
+    if (index < 0) return null;
+    const lack = missing(p.inventory, REPAIRS.lamp);
+    if (lack.length) return { key: 'lamp', text: `Фонарь разбит: не хватает ${costText(lack)}` };
+    return {
+      key: `lamp:${index}`,
+      text: 'Починить фонарь',
+      run: () => {
+        if (!spend(p.inventory, REPAIRS.lamp)) return;
+        home.data.fixedLamps[index] = 1;
+        emit('craft');
+        say('Фонарь снова исправен', p.id);
       },
     };
   }
@@ -265,6 +306,21 @@ export function createSession() {
       case 'drop':
         if (seat < 0 && index >= 0) items.drop(inv, index, p.body.pos, p.look.yaw, nearby(p.body.pos), world.groundAt);
         break;
+      case 'craft': {
+        if (seat >= 0 || !benchNear(p.body.pos)) {
+          say('Крафтить можно только у верстака', id);
+          break;
+        }
+        const recipe = RECIPES.find((r) => r.id === action.recipe);
+        if (!recipe) break;
+        const result = craft(inv, recipe.id, items.create);
+        if (result === 'ok') {
+          emit('craft');
+          makeNoise(p.vitals, NOISE.door);
+          say(`Готово: ${ITEMS[recipe.out].name}`, id);
+        } else say(result === 'full' ? 'Инвентарь полон' : 'Не хватает припасов', id);
+        break;
+      }
       case 'give': {
         const other = giveTarget(id);
         const item = inv.slots[index];
@@ -448,8 +504,11 @@ export function createSession() {
   }
 
   /** Выломал дверь в тёмном доме. */
+  world.braced = (id) => Boolean(home.data.braced[id]);
   world.openDoor = (id) => {
-    if (world.doors.set(id, true, actors())) emit('door', { open: true });
+    if (!world.doors.set(id, true, actors())) return;
+    delete home.data.braced[id]; // выломал вместе с досками
+    emit('door', { open: true });
   };
 
   /** Монстр распахивает двери заброшенных домов: от него там не запереться. */

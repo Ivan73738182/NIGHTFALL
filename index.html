@@ -72,9 +72,18 @@
       <div id="bag-store" class="grid"></div>
       <footer>
         <p id="bag-hint"></p>
+        <button id="bag-craft">Крафт</button>
         <button id="bag-give" hidden>Передать</button>
         <button id="bag-drop">Выбросить</button>
       </footer>
+    </div>
+  </div>
+  <div id="craft" hidden>
+    <div class="panel" role="dialog" aria-label="Крафт">
+      <header><h2>Крафт</h2><button id="craft-close" aria-label="Закрыть">✕</button></header>
+      <p id="craft-note"></p>
+      <ul id="craft-list"></ul>
+      <p class="craft-hint">Укрепить дверь: возьми доски в руку у закрытой двери дома. Разбитый фонарь чинится прямо у столба.</p>
     </div>
   </div>
   <div id="downed" role="alert" hidden>

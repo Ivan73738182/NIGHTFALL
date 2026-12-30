@@ -26,6 +26,7 @@ import { createItemViews } from './items/views.js';
 import { createHands } from './player/hands.js';
 import { createAvatar } from './player/avatar.js';
 import { createInventoryUI } from './ui/inventory.js';
+import { benchNear } from './craft/recipes.js';
 import { createAmbience } from './audio/ambience.js';
 import { createMonsterModel } from './monster/model.js';
 import { createScene } from './world/scene.js';
@@ -135,7 +136,7 @@ const desktop = createDesktopControls(controls, document.querySelector('#hud'), 
   playing: () => mode === 'game' && !bagUI.isOpen(),
   use: () => {
     if (seatIndex() >= 0) act({ type: 'exit' });
-    else if (focused?.run) act({ type: 'use', key: focused.key });
+    else useFocused();
   },
   light: () => act({ type: 'torch' }),
   select: (index) => act({ type: 'select', index }),
@@ -167,14 +168,20 @@ const bagUI = createInventoryUI({
   move: (index, to) => act({ type: 'move', index, to }),
   drop: (index) => act({ type: 'drop', index }),
   give: (index) => act({ type: 'give', index }),
+  craft: (recipe) => act({ type: 'craft', recipe }),
 });
+
+/** Кнопка действия и клавиша E: верстак открывает окно крафта на своём экране. */
+function useFocused() {
+  if (!focused?.run) return;
+  if (focused.key === 'bench') bagUI.openCraft();
+  else act({ type: 'use', key: focused.key });
+}
 
 // Взаимодействие: двери, вещи, машина, союзники.
 const useButton = document.querySelector('#btn-use');
 let focused = null;
-controls.onUse(() => {
-  if (focused?.run) act({ type: 'use', key: focused.key });
-});
+controls.onUse(useFocused);
 
 
 const exitButton = document.querySelector('#btn-exit');
@@ -244,6 +251,7 @@ function handle(events) {
       ambience.thunder();
     } else if (e.type === 'scare') ambience.scare(e.kind, e.at, camera.position);
     else if (e.type === 'door') ambience.door(e.open);
+    else if (e.type === 'craft') ambience.craft();
     else if (e.type === 'appeared') Object.assign(monsterPrevious, monster.pos);
     else if (e.type === 'down') {
       bagUI.close();
@@ -893,7 +901,7 @@ renderer.setAnimationLoop((now) => {
   } else updateCamera(me.body, smooth, controls.look, dt, downedNow());
   if (net) remotes.update(session, self, carSmooth, dt, watched?.id ?? null, netPose);
   updateStatus(dt);
-  bagUI.render(me.inventory, Boolean(session.giveTarget(self)));
+  bagUI.render(me.inventory, Boolean(session.giveTarget(self)), seatIndex() < 0 && benchNear(me.body.pos));
   syncItems(items.state.dropped, home.data.docked, camera.position);
   const held = seatIndex() >= 0 ? null : heldItem(me.inventory);
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;

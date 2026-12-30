@@ -1,4 +1,5 @@
 // Быстрые слоты внизу экрана и окно рюкзака. Только отображает и сообщает о нажатиях.
+import { have, RECIPES } from '../craft/recipes.js';
 import { amount, ITEMS, label, QUICK, SIZE } from '../items/inventory.js';
 
 const svg = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
@@ -38,7 +39,7 @@ function paint(button, item, selected) {
   }
 }
 
-/** actions: { select(i), move(from, to), drop(i), give(i), open() } */
+/** actions: { select(i), move(from, to), drop(i), give(i), craft(id), open() } */
 export function createInventoryUI(actions) {
   const $ = (s) => document.querySelector(s);
   const hud = $('#hud');
@@ -55,7 +56,32 @@ export function createInventoryUI(actions) {
   let chosen = null;
   let inventory = null;
 
+  const craftPanel = $('#craft');
+  const craftNote = $('#craft-note');
+  const rows = RECIPES.map((recipe) => {
+    const row = document.createElement('li');
+    row.innerHTML = `<span class="slot ${recipe.out}">${ICONS[recipe.out]}</span>`
+      + `<div><b>${ITEMS[recipe.out].name}</b><small></small></div><button>Создать</button>`;
+    const button = row.querySelector('button');
+    button.addEventListener('click', () => actions.craft(recipe.id));
+    $('#craft-list').append(row);
+    return { recipe, button, costs: row.querySelector('small'), key: '' };
+  });
+
+  function setCraft(open) {
+    craftPanel.hidden = !open;
+    hud.classList.toggle('bag-open', open);
+    if (open) {
+      panel.hidden = true;
+      actions.open();
+    }
+  }
+  $('#bag-craft').addEventListener('click', () => setCraft(true));
+  $('#craft-close').addEventListener('click', () => setCraft(false));
+  craftPanel.addEventListener('click', (e) => e.target === craftPanel && setCraft(false));
+
   function setOpen(open) {
+    craftPanel.hidden = true;
     panel.hidden = !open;
     hud.classList.toggle('bag-open', open);
     chosen = null;
@@ -88,12 +114,31 @@ export function createInventoryUI(actions) {
 
   return {
     close: () => setOpen(false),
-    toggle: () => setOpen(panel.hidden),
-    isOpen: () => !panel.hidden,
-    /** friend — рядом есть кому передать вещь. */
-    render(inv, friend = false) {
+    toggle: () => (craftPanel.hidden ? setOpen(panel.hidden) : setOpen(false)),
+    openCraft: () => setCraft(true),
+    isOpen: () => !panel.hidden || !craftPanel.hidden,
+    /** friend — рядом есть кому передать вещь, bench — стоим у верстака. */
+    render(inv, friend = false, bench = false) {
       inventory = inv;
       quick.forEach((b, i) => paint(b, inv.slots[i], inv.held === i));
+      if (!craftPanel.hidden) {
+        const note = bench ? 'Ты у верстака' : 'Создавать можно у верстака: гараж, подвал или мастерская';
+        if (craftNote.textContent !== note) craftNote.textContent = note;
+        for (const r of rows) {
+          const owned = Object.keys(r.recipe.cost).map((kind) => have(inv, kind));
+          const key = `${bench}:${owned}`;
+          if (r.key === key) continue;
+          r.key = key;
+          const costs = Object.entries(r.recipe.cost);
+          r.costs.replaceChildren(...costs.map(([kind, need], n) => {
+            const part = document.createElement('span');
+            part.textContent = `${ITEMS[kind].name} ${Math.min(owned[n], need)}/${need}`;
+            if (owned[n] < need) part.className = 'lack';
+            return part;
+          }));
+          r.button.disabled = !bench || costs.some(([, need], n) => owned[n] < need);
+        }
+      }
       if (panel.hidden) return;
       if (chosen !== null && !inv.slots[chosen]) chosen = null;
       cells.forEach((b, i) => paint(b, inv.slots[i], chosen === i));

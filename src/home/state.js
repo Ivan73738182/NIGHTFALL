@@ -12,6 +12,8 @@ export function createHome(seed = 2024) {
     outage: 0, strikeIn: null,
     fuel: 0, woodbox: HOME.boxLogs,
     docked: [], // фонарики на зарядной станции
+    fixedLamps: {}, // починенные уличные фонари
+    braced: {},     // укреплённые двери
     flow: 0,    // % в секунду: плюс — заряжается, минус — расходуется
   });
   const data = fresh();

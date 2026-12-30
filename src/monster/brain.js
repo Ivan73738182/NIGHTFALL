@@ -332,9 +332,10 @@ export function createMonster(world, seed = 5) {
       const door = doorAhead(x + (dx / d) * 0.35, z + (dz / d) * 0.35);
       if (door) {
         turnTo(next.x, next.z, dt);
-        const first = banging === 0;
+        // Стучит при каждом новом заходе, в укреплённую дверь — долго.
+        const first = Math.floor(banging / MONSTER.doorBreak) !== Math.floor((banging - dt) / MONSTER.doorBreak);
         banging += dt;
-        if (banging >= MONSTER.doorBreak) {
+        if (banging >= MONSTER.doorBreak * (world.braced?.(door.def.id) ? MONSTER.bracedFactor : 1)) {
           world.openDoor?.(door.def.id);
           banging = 0;
         }

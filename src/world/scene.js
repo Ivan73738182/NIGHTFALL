@@ -73,7 +73,7 @@ export function createScene(world, renderer, lite = false) {
       // Мигание: свет есть, но на мгновения пропадает.
       const on = home.powered() && !(flicker > 0 && Math.sin(t * 43) + Math.sin(t * 17) < -0.3);
       forest.update(t, camera, home.data.weather);
-      doorViews.update(camera.position);
+      doorViews.update(camera.position, home.data.braced);
       buildings.update(camera.position, camera.far);
       decor.update(camera.position, camera.far);
       updateFog(t, camera);

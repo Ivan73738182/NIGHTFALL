@@ -296,6 +296,11 @@ export function createAmbience() {
       burst({ at: 0.6, length: 2.8, volume: indoors ? 0.5 : 0.9, frequency: cutoff });
       burst({ at: 1.3, length: 2.2, volume: 0.4, frequency: cutoff / 2 });
     },
+    /** Три удара молотком. */
+    craft() {
+      if (!ctx || ctx.state !== 'running') return;
+      for (const t of [0, 0.22, 0.44]) thump(t, 0.4, 220);
+    },
     /** Щелчок ручки, скрип петель и хлопок при закрытии. */
     door(opening) {
       if (!ctx) return;
