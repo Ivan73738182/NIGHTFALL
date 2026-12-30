@@ -246,6 +246,14 @@ export function createAmbience() {
 
   let indoors = false;
 
+  /** Ответ монстра: сбит — рык с болью и злостью, нет — короткое ворчание. */
+  function answer(react, near) {
+    if (react === 'stagger') {
+      tone({ type: 'sawtooth', from: 210, to: 65, at: 0.18, length: 0.7, volume: 0.4 * near, filter: 520 });
+      tone({ type: 'sawtooth', from: 150, to: 48, at: 0.24, length: 0.8, volume: 0.25 * near, filter: 300 });
+    } else tone({ type: 'sawtooth', from: 75, to: 60, at: 0.18, length: 0.3, volume: 0.22 * near, filter: 280 });
+  }
+
   /** Удар кулаком по дереву. */
   function thump(at, volume, frequency = 130) {
     tone({ from: frequency, to: frequency * 0.45, at, length: 0.16, volume });
@@ -297,7 +305,7 @@ export function createAmbience() {
       burst({ at: 1.3, length: 2.2, volume: 0.4, frequency: cutoff / 2 });
     },
     /** Взмах, а если попал — удар по телу или по дереву. */
-    swing(hit, spot, listener, own) {
+    swing(hit, spot, listener, own, react) {
       if (!ctx || ctx.state !== 'running') return;
       const distance = Math.hypot(spot.x - listener.x, spot.y - listener.y, spot.z - listener.z);
       const near = own ? 1 : Math.min(1, 4 / (distance + 2));
@@ -306,7 +314,7 @@ export function createAmbience() {
       if (hit === 'wall') thump(0.12, 0.6 * near, 160);
       if (hit === 'monster') {
         thump(0.12, 0.8 * near, 80);
-        tone({ type: 'sawtooth', from: 190, to: 70, at: 0.2, length: 0.5, volume: 0.3 * near, filter: 500 });
+        answer(react, near);
       }
     },
     /** Свист своего оружия — сразу, не дожидаясь хоста. */
@@ -315,7 +323,7 @@ export function createAmbience() {
       burst({ length: 0.18, volume: 0.3, frequency: 1400, type: 'bandpass' });
     },
     /** Выстрел: хлопок и эхо по лесу. */
-    shot(hit, spot, listener, own) {
+    shot(hit, spot, listener, own, react) {
       if (!ctx || ctx.state !== 'running') return;
       scape.duck();
       const distance = Math.hypot(spot.x - listener.x, spot.y - listener.y, spot.z - listener.z);
@@ -323,7 +331,7 @@ export function createAmbience() {
       burst({ length: 0.22, volume: 0.9 * near, frequency: own ? 3200 : 1200 });
       tone({ from: 160, to: 40, length: 0.18, volume: 0.7 * near });
       burst({ at: 0.25, length: 0.9, volume: 0.16 * near, frequency: 600 });
-      if (hit === 'monster') tone({ type: 'sawtooth', from: 190, to: 70, at: 0.2, length: 0.5, volume: 0.3 * near, filter: 500 });
+      if (hit === 'monster') answer(react, near);
     },
     /** Магазин вышел, вошёл, затвор. */
     reload(spot, listener, own) {

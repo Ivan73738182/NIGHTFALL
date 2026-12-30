@@ -290,8 +290,8 @@ function handle(events) {
     } else if (e.type === 'scare') ambience.scare(e.kind, e.at, camera.position);
     else if (e.type === 'door') ambience.door(e.open);
     else if (e.type === 'craft') ambience.craft();
-    else if (e.type === 'swing') ambience.swing(e.hit, e.at, camera.position, e.by === self);
-    else if (e.type === 'shot') ambience.shot(e.hit, e.at, camera.position, e.by === self);
+    else if (e.type === 'swing') ambience.swing(e.hit, e.at, camera.position, e.by === self, e.react);
+    else if (e.type === 'shot') ambience.shot(e.hit, e.at, camera.position, e.by === self, e.react);
     else if (e.type === 'reload') {
       if (e.by !== self) ambience.reload(e.at, camera.position, false); // свой уже прозвучал
     }

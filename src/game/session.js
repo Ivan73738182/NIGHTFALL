@@ -43,6 +43,7 @@ export function createSession() {
   // Вместе со стволами по соседству: в общем списке их нет.
   const nearby = (pos) => world.around?.(pos) ?? world.boxes;
   const players = new Map();
+  const warned = new Set(); // кому уже объяснили, что его не убить
   let outbox = []; // события для экранов и звука: { type, to?, ... }
   let witness = 0; // чьими глазами director выбирает следующее событие
 
@@ -314,6 +315,18 @@ export function createSession() {
     emit('reload', { by: p.id, at: chest(p) });
   }
 
+  /** Попали по монстру: вреда нет, но он это заметил. */
+  function strikeMonster(p) {
+    const calm = !monster.enraged;
+    const react = monster.strike(p.body.pos);
+    if (calm && monster.enraged) say('Не надо было идти за ним…');
+    if (!warned.has(p.id)) {
+      warned.add(p.id);
+      say('Его это не берёт. Только сбивает с шага', p.id);
+    }
+    return react;
+  }
+
   function shoot(p, item) {
     if (item.ammo <= 0) return;
     item.ammo -= 1;
@@ -321,11 +334,12 @@ export function createSession() {
     p.swing += 1;
     const hit = shotHit(p.body, p.look.yaw, p.look.pitch, GUN.range, monster,
       (a, b) => world.between?.(a, b) ?? world.boxes, world.groundAt);
-    emit('shot', { by: p.id, hit, at: chest(p) });
     // Выстрел слышно далеко — и монстру тоже.
     makeNoise(p.vitals, NOISE.shot);
-    if (hit) monster.strike(p.body.pos);
+    let react = null;
+    if (hit) react = strikeMonster(p);
     else monster.hear({ ...p.body.pos }, NOISE.shot);
+    emit('shot', { by: p.id, hit, react, at: chest(p) });
   }
 
   function attack(p) {
@@ -339,10 +353,10 @@ export function createSession() {
     p.attackWait = weapon.cooldown * (p.remote ? 0.75 : 1);
     p.swing += 1;
     const hit = strikeHit(p.body, p.look.yaw, weapon.reach, monster, (a, b) => world.between?.(a, b) ?? world.boxes);
-    emit('swing', { by: p.id, hit, at: { x: p.body.pos.x, y: p.body.pos.y + 1.2, z: p.body.pos.z } });
+    const react = hit === 'monster' ? strikeMonster(p) : null;
+    emit('swing', { by: p.id, hit, react, at: chest(p) });
     if (!hit) return;
     makeNoise(p.vitals, NOISE.door);
-    if (hit === 'monster') monster.strike(p.body.pos);
     item.dur = (item.dur ?? weapon.dur) - 1;
     if (item.dur <= 0) {
       removeItem(inv, inv.held);
@@ -705,6 +719,7 @@ export function createSession() {
 
   /** Начать ночь заново для всех, кто в комнате. */
   function restart(seed = Math.floor(Math.random() * 1e9)) {
+    warned.clear();
     world.doors.restore({});
     home.reset();
     director.reset();

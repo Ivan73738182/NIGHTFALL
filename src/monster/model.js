@@ -81,6 +81,7 @@ export function createMonsterModel(scene) {
       // Получил по себе: коротко отшатывается. Вреда это не наносит.
       const recoil = monster.stagger > 0 ? Math.min(1, monster.stagger * 2.5) : 0;
       root.rotation.x = -0.2 * recoil;
+      root.rotation.z = recoil * 0.07 * Math.sin(monster.stagger * 38); // встряхивает головой и плечами
       if (!mixer) return;
       root.visible = monster.state !== 'away';
       if (!root.visible) return;
