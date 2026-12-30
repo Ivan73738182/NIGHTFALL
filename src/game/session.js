@@ -17,6 +17,7 @@ import { lineOfSight } from '../monster/senses.js';
 import { createPlayer, stepPlayer } from '../player/physics.js';
 import { createVitals, damage, exert, makeNoise, NOISE, stepVitals, VITALS } from '../player/vitals.js';
 import { createWorld } from '../world/collision.js';
+import { trunksIn } from '../world/flora/plan.js';
 import { STREET_LAMPS } from '../world/plan/lamps.js';
 
 export const MAX_PLAYERS = 4;
@@ -518,6 +519,9 @@ export function createSession() {
     };
   }
 
+  /** Куда смотрит игрок (в машине — вместе с ней). */
+  const gaze = (p) => p.look.yaw + (seatOf(p) >= 0 ? car.state.yaw : 0);
+
   function directorContext() {
     const alive = online().filter((p) => p.vitals.state === 'alive');
     const p = alive[witness % Math.max(alive.length, 1)] ?? online()[0];
@@ -527,7 +531,11 @@ export function createSession() {
       hour: home.data.time,
       night: home.data.night,
       pos,
-      yaw: p.look.yaw + (seatOf(p) >= 0 ? car.state.yaw : 0),
+      yaw: gaze(p),
+      torch: Boolean(heldItem(p.inventory)?.on),
+      viewers: alive.map((o) => ({ pos: o.body.pos, yaw: gaze(o) })),
+      inHome: inSafeZone,
+      nearTree: (x, z) => trunksIn(x - 2.5, z - 2.5, x + 2.5, z + 2.5).length > 0,
       indoors: inSafeZone(pos.x, pos.z),
       powered: home.powered(),
       monster: monster.state === 'away' ? null : monster.pos,

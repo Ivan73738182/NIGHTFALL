@@ -255,9 +255,9 @@ export function createAmbience() {
   }
 
   /** Удар кулаком по дереву. */
-  function thump(at, volume, frequency = 130) {
-    tone({ from: frequency, to: frequency * 0.45, at, length: 0.16, volume });
-    burst({ at, length: 0.09, volume: volume * 0.7, frequency: 700 });
+  function thump(at, volume, frequency = 130, out = sfx) {
+    tone({ from: frequency, to: frequency * 0.45, at, length: 0.16, volume, out });
+    burst({ at, length: 0.09, volume: volume * 0.7, frequency: 700, out });
   }
 
   return {
@@ -284,17 +284,41 @@ export function createAmbience() {
         tone({ from: 400, to: 330, at: 0.65, length: 0.8, volume: 0.06, out: ambient });
       }
     },
-    /** Странные звуки из точки at; чем дальше, тем тише. */
-    scare(type, at, listener) {
+    /** Странные звуки из точки at: слышно, с какой стороны; чем дальше, тем тише. */
+    scare(type, at, listener, right = { x: 1, z: 0 }) {
       if (type === 'hush') hushed = 6;
       if (!ctx || ctx.state !== 'running' || !at) return;
       const distance = Math.hypot(at.x - listener.x, at.y - listener.y, at.z - listener.z);
       const volume = Math.max(0.12, Math.min(0.9, 4 / (distance + 2)));
-      if (type === 'knock') for (const t of [0, 0.55, 1.1]) thump(t, volume);
-      if (type === 'basement') for (const t of [0, 0.8, 1.15]) thump(t, volume * 0.8, 70);
+      const side = place(listener, right, at).pan;
+      /** Свой выход на каждый удар: из подвала глухо, шаги переходят с места на место. */
+      const from = (pan, muffle) => {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = Math.max(-1, Math.min(1, pan));
+        const low = ctx.createBiquadFilter();
+        low.type = 'lowpass';
+        low.frequency.value = muffle;
+        low.connect(panner).connect(sfx);
+        setTimeout(() => panner.disconnect(), 6000);
+        return low;
+      };
+      if (type === 'knock') {
+        const out = from(side, 3000);
+        for (const t of [0, 0.55, 1.1]) thump(t, volume, 130, out);
+      }
+      if (type === 'basement') {
+        const out = from(side, 320);
+        for (const t of [0, 0.8, 1.15]) thump(t, Math.min(0.9, volume * 1.3), 70, out);
+      }
       if (type === 'steps') {
-        for (let i = 0; i < 6; i++) thump(i * 0.62, volume * (i % 2 ? 0.45 : 0.6), 90);
-        tone({ type: 'sawtooth', from: 80, to: 120, at: 1.4, length: 0.8, volume: volume * 0.15, filter: 600 });
+        // Кто-то проходит над головой: тяжело, неровно и в одну сторону.
+        const way = Math.random() < 0.5 ? 1 : -1;
+        let t = 0;
+        for (let i = 0; i < 7; i++) {
+          thump(t, volume * (i % 2 ? 0.45 : 0.6), 80 + Math.random() * 20, from(side + way * (i - 3) * 0.22, 700));
+          t += 0.56 + Math.random() * 0.14;
+        }
+        tone({ type: 'sawtooth', from: 80, to: 120, at: t, length: 0.8, volume: volume * 0.2, filter: 600 });
       }
     },
     thunder() {

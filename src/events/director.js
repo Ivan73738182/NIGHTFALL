@@ -9,6 +9,9 @@ export const EVENTS = {
   quietChance: 0.15, // ночь без монстра (не в первую ночь)
   printsChance: 0.5, // следы утром после обычной ночи
   silhouetteTime: 25,
+  silhouetteStare: 3,  // смотришь в упор столько секунд — он уходит за дерево
+  silhouetteNear: 9,   // ближе не подпускает
+  memory: 2,           // столько последних событий не повторяются
 };
 
 const DOOR = { x: 0, y: 1.2, z: -8.1 };
@@ -29,18 +32,30 @@ function trail(a, b) {
 export function createDirector(seed = 31) {
   const rnd = createRandom(seed);
   const fresh = () => ({
-    nextIn: 70, last: null, quietNight: false, prints: [], silhouette: null, flicker: 0, hush: 0, hour: null,
+    nextIn: 70, recent: [], quietNight: false, prints: [], silhouette: null, flicker: 0, hush: 0, hour: null,
   });
   const data = fresh();
 
-  /** Точка между деревьями перед игроком, которую ему видно. */
+  /** Все живые игроки: в LAN силуэт видят все, а не только тот, ради кого он появился. */
+  const viewersOf = (ctx) => ctx.viewers ?? [{ pos: ctx.pos, yaw: ctx.yaw, torch: ctx.torch }];
+
+  const facing = (v, p) => {
+    const dx = p.x - v.pos.x;
+    const dz = p.z - v.pos.z;
+    return (-Math.sin(v.yaw) * dx - Math.cos(v.yaw) * dz) / (Math.hypot(dx, dz) || 1);
+  };
+
+  /** Точка между деревьями сбоку поля зрения: его замечают краем глаза. */
   function silhouetteSpot(ctx) {
-    for (let i = 0; i < 40; i++) {
-      const angle = ctx.yaw + rnd(-0.45, 0.45);
-      const distance = rnd(12, 24);
+    for (let i = 0; i < 60; i++) {
+      const angle = ctx.yaw + (rnd() < 0.5 ? -1 : 1) * rnd(0.3, 0.65);
+      const distance = rnd(13, 24);
       const x = ctx.pos.x - Math.sin(angle) * distance;
       const z = ctx.pos.z - Math.cos(angle) * distance;
-      if (ctx.isFreeAt(x, z) && ctx.canSee(x, z)) return { x, z, age: 0 };
+      if (!ctx.isFreeAt(x, z) || ctx.inHome?.(x, z)) continue;
+      // Сначала ищем место у дерева; в чистом поле сойдёт и любое.
+      if (i < 45 && ctx.nearTree && !ctx.nearTree(x, z)) continue;
+      if (ctx.canSee(x, z)) return { x, z, age: 0, stare: 0, seen: false, leaving: 0 };
     }
     return null;
   }
@@ -51,12 +66,14 @@ export function createDirector(seed = 31) {
       const monsterThere = ctx.monster && Math.hypot(ctx.monster.x - DOOR.x, ctx.monster.z - DOOR.z) < 7;
       return ctx.indoors && !monsterThere ? { type: 'knock', at: DOOR } : null;
     },
-    steps: (ctx) => (ctx.indoors && ctx.pos.y < 2
+    // Шаги и стук из подвала — только там, где никого из своих нет.
+    steps: (ctx) => (ctx.indoors && viewersOf(ctx).every((v) => v.pos.y < 2)
       ? { type: 'steps', at: { x: rnd(-5, 5), y: 3.3, z: rnd(-17, -11) } } : null),
-    basement: (ctx) => (ctx.indoors && ctx.pos.y > -1
+    basement: (ctx) => (ctx.indoors && viewersOf(ctx).every((v) => v.pos.y > -1)
       ? { type: 'basement', at: { x: rnd(-4, 4), y: -2, z: rnd(-17, -11) } } : null),
     flicker(ctx) {
-      if (!ctx.indoors || !ctx.powered) return null;
+      // В доме мигает свет, на улице — фонарик.
+      if (ctx.indoors ? !ctx.powered : !ctx.torch) return null;
       data.flicker = rnd(0.8, 2);
       return { type: 'flicker' };
     },
@@ -66,6 +83,8 @@ export function createDirector(seed = 31) {
     },
     silhouette(ctx) {
       if (data.silhouette) return null;
+      // Настоящий монстр рядом — двойник только испортит.
+      if (ctx.monster && Math.hypot(ctx.monster.x - ctx.pos.x, ctx.monster.z - ctx.pos.z) < 26) return null;
       data.silhouette = silhouetteSpot(ctx);
       return data.silhouette ? { type: 'silhouette' } : null;
     },
@@ -74,13 +93,30 @@ export function createDirector(seed = 31) {
   function updateSilhouette(dt, ctx, night) {
     const s = data.silhouette;
     if (!s) return;
+    const viewers = viewersOf(ctx);
     s.age += dt;
-    const dx = s.x - ctx.pos.x;
-    const dz = s.z - ctx.pos.z;
-    const distance = Math.hypot(dx, dz);
-    const facing = (-Math.sin(ctx.yaw) * dx - Math.cos(ctx.yaw) * dz) / (distance || 1);
-    // Отвернулся или подошёл — силуэта больше нет.
-    if (facing < 0.55 || distance < 8 || s.age > EVENTS.silhouetteTime || !night) data.silhouette = null;
+    if (s.leaving > 0) {
+      // Шаг вбок — и его нет.
+      s.x += s.dx * dt;
+      s.z += s.dz * dt;
+      if ((s.leaving -= dt) <= 0) data.silhouette = null;
+      return;
+    }
+    const near = viewers.some((v) => Math.hypot(s.x - v.pos.x, s.z - v.pos.z) < EVENTS.silhouetteNear);
+    const watcher = viewers.find((v) => facing(v, s) > 0.8);
+    if (watcher) {
+      s.stare = (s.stare ?? 0) + dt;
+      if (s.stare > 0.35) s.seen = true;
+    }
+    // Заметил и отвернулся — пропал. Пока не заметил, ждёт.
+    const lookedAway = s.seen && viewers.every((v) => facing(v, s) < 0.45);
+    if (near || lookedAway || s.age > EVENTS.silhouetteTime || !night) data.silhouette = null;
+    else if (watcher && s.stare > EVENTS.silhouetteStare) {
+      const length = Math.hypot(s.x - watcher.pos.x, s.z - watcher.pos.z) || 1;
+      s.leaving = 0.4;
+      s.dx = (-(s.z - watcher.pos.z) / length) * 4;
+      s.dz = ((s.x - watcher.pos.x) / length) * 4;
+    }
   }
 
   /** Утренние следы: у двери после «тихой» ночи, иногда — под окном после обычной. */
@@ -119,12 +155,12 @@ export function createDirector(seed = 31) {
     updateSilhouette(dt, ctx, night);
 
     if (night && (data.nextIn -= dt) <= 0) {
-      const ready = Object.keys(RANDOM).filter((k) => k !== data.last);
+      const ready = Object.keys(RANDOM).filter((k) => !data.recent.includes(k));
       while (ready.length) {
         const [kind] = ready.splice(Math.floor(rnd() * ready.length), 1);
         const event = RANDOM[kind](ctx);
         if (!event) continue;
-        data.last = kind;
+        data.recent = [kind, ...data.recent].slice(0, EVENTS.memory);
         out.push(event);
         break;
       }

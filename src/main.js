@@ -287,7 +287,10 @@ function handle(events) {
     } else if (e.type === 'thunder') {
       flash();
       ambience.thunder();
-    } else if (e.type === 'scare') ambience.scare(e.kind, e.at, camera.position);
+    } else if (e.type === 'scare') {
+      const side = camera.matrixWorld.elements; // первый столбец — «вправо»
+      ambience.scare(e.kind, e.at, camera.position, { x: side[0], z: side[2] });
+    }
     else if (e.type === 'door') ambience.door(e.open);
     else if (e.type === 'craft') ambience.craft();
     else if (e.type === 'swing') ambience.swing(e.hit, e.at, camera.position, e.by === self, e.react);
@@ -351,7 +354,9 @@ function updateStatus(dt) {
   reloadButton.classList.toggle('wait', me.attackWait > 0);
   attackButton.hidden = !weapon;
   attackButton.classList.toggle('wait', Boolean(weapon) && !session.weaponReady(self));
-  torchLight.intensity = lit ? 30 * Math.min(1, 0.35 + held.charge / 30) : 0;
+  // Случайное событие «мигает свет» задевает и фонарик.
+  const blink = director.data.flicker > 0 && Math.sin(performance.now() * 0.043) + Math.sin(performance.now() * 0.017) < -0.3;
+  torchLight.intensity = lit ? 30 * Math.min(1, 0.35 + held.charge / 30) * (blink ? 0.12 : 1) : 0;
   if ((toastTime -= dt) <= 0) toast.classList.remove('show');
   updateVitals();
   updateTeam();
