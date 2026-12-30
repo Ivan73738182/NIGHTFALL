@@ -547,6 +547,37 @@ for (const road of ROAD_PATHS) {
 // ——— Коллизии: раскладываем по клеткам и берём только соседние ———
 
 const GRID = 16;
+// Уличные фонари: у дома и там, где раньше жили люди. Ставятся последними,
+// чтобы не сдвигать номера предметов в списке.
+const LAMP_PLACES = ['shop', 'house1', 'house1', 'garage1', 'cabin1', 'gas', 'house2', 'workshop', 'warehouse', 'factory',
+  'admin', 'ranger', 'parking', 'parking', 'stop1', 'stop2'];
+
+/** Фонарь на ближайшей свободной обочине, плечом к дороге. */
+function streetLamp(target) {
+  const spots = [];
+  for (const road of ROAD_PATHS) {
+    if (road.type === 'trail') continue;
+    for (let i = 0; i < road.samples.length - 1; i++) {
+      const a = road.samples[i];
+      const d = Math.hypot(a.x - target.x, a.z - target.z);
+      if (d > 45) continue;
+      const b = road.samples[i + 1];
+      const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      for (const side of [-1, 1]) {
+        const off = side * ((road.half ?? 3) + 1.1);
+        spots.push({ x: a.x - ((b.z - a.z) / length) * off, z: a.z + ((b.x - a.x) / length) * off, road: a, d });
+      }
+    }
+  }
+  spots.sort((p, q) => p.d - q.d);
+  const spot = spots.find((p) => open(p.x, p.z, { road: 0.5, plot: 0.6, water: 1.5 })
+    && !DECOR.some((o) => o.boxes.length && Math.hypot(o.x - p.x, o.z - p.z) < (o.kind === 'lamp' ? 16 : 2.6)));
+  if (spot) place('lamp', spot.x, spot.z, Math.atan2(spot.road.x - spot.x, spot.road.z - spot.z), oldLamp());
+}
+for (const id of LAMP_PLACES) streetLamp(SITES.find((s) => s.id === id) ?? SPOTS.find((s) => s.id === id));
+// Два фонаря перед воротами дома: они питаются от домашнего аккумулятора.
+for (const [x, z] of [[-4.6, -1.4], [4.6, -1.4]]) place('lamp', x, z, 0, oldLamp()).home = true;
+
 // Камень или отбойник, попавший внутрь машины, убираем. Место в списке остаётся:
 // по номерам в нём названы тайники в сохранениях.
 const overlap = (a, b) => ['x', 'y', 'z'].every((k) => a.min[k] < b.max[k] - 0.1 && a.max[k] > b.min[k] + 0.1);

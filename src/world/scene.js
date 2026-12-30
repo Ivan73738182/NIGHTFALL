@@ -11,6 +11,7 @@ import { createDecorView } from './decorview.js';
 import { createForest } from './forest.js';
 import { createGround } from './ground.js';
 import { createIndicators } from './indicators.js';
+import { createLampView } from './lampview.js';
 import { createLighting } from './lighting.js';
 import { createMaterials } from './materials.js';
 import { createProps } from './props.js';
@@ -36,6 +37,8 @@ export function createScene(world, renderer, lite = false) {
   scene.add(roads.object);
   scene.add(ground.object, forest.object, createBuilding(materials), createProps(materials));
   const lighting = createLighting(scene, renderer);
+  const lamps = createLampView();
+  scene.add(lamps.object);
   const updateFog = createFog(scene);
   const daylight = createDaylight(scene, lighting.hemi, lighting.sun, renderer);
   const sky = createSky();
@@ -54,6 +57,7 @@ export function createScene(world, renderer, lite = false) {
     setQuality(q) {
       forest.setDetail(q);
       lighting.setLamps(q.lamps);
+      lamps.setLights(q.streetLights);
       lighting.setShadows(q.shadows);
       updateFog.setCount(q.mist);
       sky.setDetail(q.clouds, q.far);
@@ -84,6 +88,7 @@ export function createScene(world, renderer, lite = false) {
       indoorLight += (inside - indoorLight) * Math.min(1, dt * 4);
       lighting.hemi.intensity *= indoorLight;
       indicators.update(t, home);
+      lamps.update(t, camera.position, camera.far, home);
       materials.lamp.color.setHex(on ? 0xffd9a0 : 0x3a3630);
       materials.green.color.setHex(on ? 0x3ddc7a : 0x4a1414);
       fire.update(t, home.data.fuel);

@@ -706,6 +706,7 @@ window.addEventListener('pagehide', save);
 // Фон меню: настоящий дом в вечернем лесу.
 const menuHome = {
   data: { time: 20.1, weather: 'clear', fuel: 200, battery: 100, docked: [], outage: 0 },
+  isDay: () => false,
   powered: () => true,
 };
 

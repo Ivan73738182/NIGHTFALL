@@ -100,7 +100,7 @@ test('внутри машин и заборов встать нельзя', () =
 
 test('расстановка одинакова при каждом запуске и не лезет к дому', () => {
   for (const o of DECOR) {
-    assert.ok(Math.max(Math.abs(o.x), Math.abs(o.z)) > 34, `${o.kind} у дома`);
+    assert.ok(o.home || Math.max(Math.abs(o.x), Math.abs(o.z)) > 34, `${o.kind} у дома`); // кроме фонарей у ворот
     assert.ok(Math.abs(o.x) < 240 && Math.abs(o.z) < 240 && Number.isFinite(o.y));
   }
   assert.ok(BRIDGES.length);
