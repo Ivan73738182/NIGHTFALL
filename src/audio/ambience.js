@@ -1,6 +1,7 @@
 // Звуки синтезируются на лету через WebAudio: ни одного файла в APK.
 import { inSafeZone } from '../monster/nav.js';
 import { shelterAt } from '../world/plan/sites.js';
+import { createSoundscape, place } from './soundscape.js';
 
 export function createAmbience() {
   let ctx = null;
@@ -8,7 +9,6 @@ export function createAmbience() {
   let wind;
   let cricketIn = 2;
   let owlIn = 12;
-  let creakIn = 5;
   let crackleIn = 0;
   let rain;
   let rainFilter;
@@ -17,6 +17,9 @@ export function createAmbience() {
   let sfx;      // двери, гром, стуки, огонь
   let ambient;  // ветер, дождь, ночные птицы, музыка меню
   let drone;
+  let beds = null;    // вода, листва и свист ветра: громкость и сторона
+  let voices = 0;     // разовых звуков природы играет сейчас
+  const scape = createSoundscape();
   const volume = { sfx: 0.8, music: 0.7 };
 
   function applyVolume() {
@@ -95,6 +98,34 @@ export function createAmbience() {
     rain.gain.value = 0;
     hiss.connect(rainFilter).connect(rain).connect(ambient);
     hiss.start();
+
+    // Вода, листва и ветер на открытом месте: тот же шум, но другой тембр.
+    const bed = (type, frequency, q, wobble, depth) => {
+      const source = ctx.createBufferSource();
+      source.buffer = noiseBuffer;
+      source.loop = true;
+      const band = ctx.createBiquadFilter();
+      band.type = type;
+      band.frequency.value = frequency;
+      band.Q.value = q;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const pan = ctx.createStereoPanner();
+      source.connect(band).connect(gain).connect(pan).connect(ambient);
+      source.start(0, Math.random() * 1.5);
+      const lfo = ctx.createOscillator();
+      const swing = ctx.createGain();
+      lfo.frequency.value = wobble;
+      swing.gain.value = depth;
+      lfo.connect(swing).connect(band.frequency);
+      lfo.start();
+      return { band, gain, pan };
+    };
+    beds = {
+      water: bed('bandpass', 900, 0.8, 3.1, 260),
+      leaves: bed('highpass', 3200, 0.5, 0.23, 900),
+      whistle: bed('bandpass', 620, 6, 0.13, 190),
+    };
   }
 
   function tone({ type = 'sine', from, to = from, at = 0, length, volume, filter, out = sfx }) {
@@ -122,7 +153,7 @@ export function createAmbience() {
   }
 
   /** Короткий кусок шума: треск дров и раскаты грома. */
-  function burst({ at = 0, length, volume, frequency, type = 'lowpass' }) {
+  function burst({ at = 0, length, volume, frequency, type = 'lowpass', out = sfx }) {
     const t = ctx.currentTime + at;
     const source = ctx.createBufferSource();
     source.buffer = noiseBuffer;
@@ -133,11 +164,78 @@ export function createAmbience() {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(volume, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + length);
-    source.connect(filter).connect(gain).connect(sfx);
+    source.connect(filter).connect(gain).connect(out);
     source.start(t);
     source.stop(t + length);
     source.onended = () => gain.disconnect();
   }
+
+  /** Выход для звука, стоящего в точке мира: громкость по расстоянию и сторона. */
+  function at(spot, listener, right, level) {
+    const { gain, pan } = place(listener, right, spot);
+    const volumeNode = ctx.createGain();
+    volumeNode.gain.value = gain * level;
+    const panNode = ctx.createStereoPanner();
+    panNode.pan.value = pan;
+    volumeNode.connect(panNode).connect(ambient);
+    voices += 1;
+    // Самый длинный голос звучит меньше трёх секунд.
+    setTimeout(() => {
+      volumeNode.disconnect();
+      panNode.disconnect();
+      voices -= 1;
+    }, 3000);
+    return volumeNode;
+  }
+
+  /** Как звучит каждый голос природы. */
+  const VOICES = {
+    chirp(out) {
+      const base = 2600 + Math.random() * 900;
+      for (let i = 0; i < 3; i++) tone({ from: base, to: base * 1.35, at: i * 0.16, length: 0.09, volume: 0.09, out });
+    },
+    trill(out) {
+      const base = 3300 + Math.random() * 700;
+      for (let i = 0; i < 9; i++) tone({ from: base * (i % 2 ? 1.12 : 1), at: i * 0.055, length: 0.045, volume: 0.06, out });
+    },
+    whistle(out) {
+      const base = 1700 + Math.random() * 500;
+      tone({ from: base, to: base * 1.25, length: 0.3, volume: 0.08, out });
+      tone({ from: base * 1.1, to: base * 0.85, at: 0.42, length: 0.45, volume: 0.08, out });
+    },
+    owl(out) {
+      tone({ from: 420, to: 370, length: 0.45, volume: 0.14, out });
+      tone({ from: 400, to: 330, at: 0.65, length: 0.8, volume: 0.14, out });
+    },
+    nightbird(out) {
+      for (let i = 0; i < 5; i++) tone({ type: 'triangle', from: 950, to: 720, at: i * 0.22, length: 0.14, volume: 0.07, out });
+    },
+    cricket(out) {
+      for (let i = 0; i < 4; i++) tone({ from: 4300, at: i * 0.07, length: 0.05, volume: 0.035, out });
+    },
+    grasshopper(out) {
+      for (let i = 0; i < 12; i++) burst({ at: i * 0.028, length: 0.014, volume: 0.07, frequency: 6500, type: 'highpass', out });
+    },
+    treeCreak(out) {
+      const base = 140 + Math.random() * 90;
+      tone({ type: 'sawtooth', from: base, to: base * 0.7, length: 0.7, volume: 0.35, filter: 900, out });
+      tone({ type: 'sawtooth', from: base * 0.75, to: base, at: 0.8, length: 0.5, volume: 0.22, filter: 750, out });
+    },
+    houseCreak(out) {
+      const base = 70 + Math.random() * 60;
+      tone({ type: 'sawtooth', from: base, to: base * 1.5, length: 0.9, volume: 0.4, filter: 700, out });
+    },
+    houseTick(out) {
+      for (const [when, v] of [[0, 0.2], [0.34, 0.12]]) burst({ at: when, length: 0.07, volume: v, frequency: 900, out });
+    },
+    snap(out) {
+      burst({ length: 0.07, volume: 0.6, frequency: 1600, type: 'highpass', out });
+      burst({ at: 0.09, length: 0.05, volume: 0.3, frequency: 2200, type: 'highpass', out });
+    },
+    woodpecker(out) {
+      for (let i = 0; i < 11; i++) burst({ at: i * 0.055, length: 0.03, volume: 0.5 * (1 - i / 16), frequency: 1100, out });
+    },
+  };
 
   // Android разрешает звук только после касания.
   window.addEventListener('pointerdown', start);
@@ -165,6 +263,7 @@ export function createAmbience() {
     menu(dt) {
       if (!ctx || ctx.state !== 'running') return;
       drone.gain.setTargetAtTime(0.11, ctx.currentTime, 1.5);
+      for (const b of Object.values(beds)) b.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
       wind.gain.setTargetAtTime(0.26, ctx.currentTime, 0.8);
       rain.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
       if ((cricketIn -= dt) <= 0) {
@@ -191,6 +290,7 @@ export function createAmbience() {
       }
     },
     thunder() {
+      scape.duck();
       if (!ctx || ctx.state !== 'running') return;
       const cutoff = indoors ? 220 : 600;
       burst({ at: 0.6, length: 2.8, volume: indoors ? 0.5 : 0.9, frequency: cutoff });
@@ -203,13 +303,15 @@ export function createAmbience() {
       tone({ type: 'sawtooth', from: opening ? 110 : 190, to: opening ? 210 : 90, at: 0.05, length: 0.5, volume: 0.12, filter: 800 });
       if (!opening) tone({ from: 130, to: 45, at: 0.52, length: 0.14, volume: 0.35 });
     },
-    update(dt, pos, home) {
+    /** right — направление «вправо» от камеры: по нему раскладываем звуки по ушам. */
+    update(dt, pos, home, right = { x: 1, z: 0 }) {
       if (!ctx || ctx.state !== 'running') return;
       drone.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
       indoors = inSafeZone(pos.x, pos.z) || shelterAt(pos.x, pos.z);
-      const { weather, fuel } = home.data;
+      const { weather, fuel, time } = home.data;
       const wet = weather === 'storm' ? 0.22 : weather === 'rain' ? 0.12 : 0;
-      const underground = pos.y < 0;
+      // Ниже нуля бывает и на улице (у реки): подвал есть только в доме.
+      const underground = pos.y < -1 && inSafeZone(pos.x, pos.z);
       rain.gain.setTargetAtTime(wet * (underground ? 0.2 : indoors ? 0.45 : 1), ctx.currentTime, 0.5);
       rainFilter.frequency.setTargetAtTime(indoors ? 700 : 6000, ctx.currentTime, 0.3);
       const fireAway = Math.hypot(pos.x + 7.3, pos.y - 1.6, pos.z + 11.5);
@@ -220,24 +322,21 @@ export function createAmbience() {
         burst({ length: 0.3, volume: 0.12 * near, frequency: 260 });
       }
       hushed = Math.max(0, hushed - dt);
-      wind.gain.setTargetAtTime(hushed > 0 ? 0 : indoors ? 0.12 : 0.32, ctx.currentTime, hushed > 0 ? 0.15 : 0.4);
-
-      if (hushed <= 0 && (cricketIn -= dt) <= 0) {
-        cricketIn = 1.5 + Math.random() * 3;
-        if (!indoors && !home.isDay() && !wet) for (let i = 0; i < 4; i++) tone({ from: 4300, at: i * 0.07, length: 0.05, volume: 0.018, out: ambient });
-      }
-      if (hushed <= 0 && !home.isDay() && (owlIn -= dt) <= 0) {
-        owlIn = 18 + Math.random() * 25;
-        tone({ from: 420, to: 370, length: 0.45, volume: 0.07, out: ambient });
-        tone({ from: 400, to: 330, at: 0.65, length: 0.8, volume: 0.07, out: ambient });
-      }
-      if ((creakIn -= dt) <= 0) {
-        creakIn = 5 + Math.random() * 9;
-        const distance = Math.hypot(pos.x, pos.z + 14);
-        if (distance < 16) {
-          const base = 70 + Math.random() * 60;
-          tone({ type: 'sawtooth', from: base, to: base * 1.5, length: 0.9, volume: indoors ? 0.14 : 0.05, filter: 700 });
-        }
+      const sound = scape.update(dt, {
+        pos, weather, hour: time, isDay: home.isDay(), indoors, underground, hushed: hushed > 0,
+      });
+      const now = ctx.currentTime;
+      const fade = hushed > 0 ? 0.15 : 0.5;
+      const water = sound.beds.water;
+      beds.water.gain.gain.setTargetAtTime(water.level * 0.55, now, 0.4);
+      beds.water.pan.pan.setTargetAtTime(place(pos, right, water).pan, now, 0.2);
+      beds.water.band.frequency.setTargetAtTime(water.flowing ? 1100 : 500, now, 0.5);
+      beds.leaves.gain.gain.setTargetAtTime(sound.beds.leaves * 0.13, now, fade);
+      beds.whistle.gain.gain.setTargetAtTime(sound.beds.whistle * 0.16, now, fade);
+      wind.gain.setTargetAtTime(sound.beds.wind * 0.34, now, fade);
+      for (const e of sound.events) {
+        // На слабом телефоне не копим голоса.
+        if (voices < 6) VOICES[e.kind](at(e, pos, right, e.level));
       }
     },
   };

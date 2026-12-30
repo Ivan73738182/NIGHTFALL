@@ -898,7 +898,9 @@ renderer.setAnimationLoop((now) => {
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
   updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);
   updateScene(now / 1000, dt, camera, home, director.data.flicker);
-  ambience.update(dt, camera.position, home);
+  // Первый столбец матрицы камеры — «вправо»: по нему звуки расходятся по ушам.
+  const side = camera.matrixWorld.elements;
+  ambience.update(dt, camera.position, home, { x: side[0], z: side[2] });
   draw(started);
 });
 
