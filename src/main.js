@@ -18,7 +18,7 @@ import { createClient, createHost, PROTOCOL } from './net/protocol.js';
 import { createLan } from './net/lan.js';
 import { PLAYER_COLORS } from './player/colors.js';
 import { createRemotes } from './world/remotes.js';
-import { EYE, SEATS, toWorld } from './car/car.js';
+import { EYE, SEATS, surfaceAt, toWorld } from './car/car.js';
 import { createCarView } from './world/car.js';
 import { createPrintsView } from './events/views.js';
 import { heldItem, indexOfKind } from './items/inventory.js';
@@ -165,6 +165,9 @@ const attackIcon = document.querySelector('#attack-icon');
 const BLADE = attackIcon.getAttribute('d');
 const SIGHT = 'M12 5a7 7 0 100 14 7 7 0 000-14zM12 2v5M12 17v5M2 12h5M17 12h5';
 controls.onReload(reload);
+const hornButton = document.querySelector('#btn-horn');
+const horn = () => seatIndex() === 0 && !downedNow() && act({ type: 'horn' });
+controls.onHorn(horn);
 controls.onAttack(strike);
 
 
@@ -177,6 +180,7 @@ const desktop = createDesktopControls(controls, document.querySelector('#hud'), 
   light: () => act({ type: 'torch' }),
   attack: () => strike(),
   reload: () => reload(),
+  horn: () => horn(),
   select: (index) => act({ type: 'select', index }),
   // Колесо перебирает быстрые слоты.
   scroll: (step) => {
@@ -228,6 +232,7 @@ exitButton.addEventListener('pointerdown', () => act({ type: 'exit' }));
 function updatePrompt() {
   const seated = seatIndex() >= 0;
   exitButton.hidden = !seated || Math.abs(car.state.speed) > 1.5 || downedNow();
+  hornButton.hidden = seatIndex() !== 0 || downedNow();
   focused = session.prompt(self);
   useButton.hidden = !focused;
   if (!focused) return;
@@ -295,6 +300,7 @@ function handle(events) {
     else if (e.type === 'craft') ambience.craft();
     else if (e.type === 'swing') ambience.swing(e.hit, e.at, camera.position, e.by === self, e.react);
     else if (e.type === 'shot') ambience.shot(e.hit, e.at, camera.position, e.by === self, e.react);
+    else if (e.type === 'horn') ambience.horn(e.at, camera.position);
     else if (e.type === 'reload') {
       if (e.by !== self) ambience.reload(e.at, camera.position, false); // свой уже прозвучал
     }
@@ -510,6 +516,7 @@ function setMode(next) {
     bagUI.close();
   }
   if (next === 'menu') downedScreen.hidden = true;
+  if (next === 'menu' || (next === 'paused' && !net)) ambience.carStop();
   accumulator = 0;
   refreshLight();
 }
@@ -799,7 +806,7 @@ function renderMenu(now, dt) {
   monsterModel.update({ state: 'away', yaw: 0 }, monster.pos, dt);
   monsterModel.silhouette(null, 0, me.body.pos, dt);
   syncPrints(director.data.prints);
-  carView.update(car.state, car.state);
+  carView.update(car.state, car.state, { dt });
   syncItems([], menuHome.data.docked);
   torchLight.intensity = dressing ? 9 : 0; // мягкая подсветка персонажа
   updateHands(null, dt, me.body, 1);
@@ -948,7 +955,8 @@ renderer.setAnimationLoop((now) => {
   const spot = director.data.silhouette;
   monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, me.body.pos, dt);
   syncPrints(director.data.prints);
-  carView.update(carSmooth, car.state);
+  const wet = world.wet();
+  carView.update(carSmooth, car.state, { dt, wet, drives: seatIndex() === 0 });
   if (now - promptAt >= 100) {
     promptAt = now;
     updatePrompt();
@@ -972,6 +980,10 @@ renderer.setAnimationLoop((now) => {
   // Первый столбец матрицы камеры — «вправо»: по нему звуки расходятся по ушам.
   const side = camera.matrixWorld.elements;
   ambience.update(dt, camera.position, home, { x: side[0], z: side[2] });
+  ambience.car(dt, car.state, camera.position, {
+    right: { x: side[0], z: side[2] }, inside: seatIndex() >= 0, wet,
+    surface: surfaceAt(car.state.x, car.state.z, wet),
+  });
   draw(started);
 });
 

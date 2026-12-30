@@ -70,6 +70,7 @@ export function createDesktopControls(controls, surface, actions) {
     KeyE: () => actions.use(),
     KeyF: () => actions.light(),
     KeyR: () => actions.reload(),
+    KeyH: () => actions.horn(),
     Digit1: () => actions.select(0),
     Digit2: () => actions.select(1),
     Digit3: () => actions.select(2),

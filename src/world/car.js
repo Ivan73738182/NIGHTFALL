@@ -1,74 +1,78 @@
-// Вид машины: кузов, салон, руль, приборы и фары. Оси модели: -z — вперёд, +x — вправо.
+// Вид машины: собирает грани из car/shape.js, крутит колёса и руль, качает кузов на подвеске.
+// Оси модели: -z — вперёд, +x — вправо.
 import * as THREE from 'three';
-import { CAR, SEATS } from '../car/car.js';
+import { CAR } from '../car/car.js';
+import { bodyShape, COLORS, GLOWING, STEERING, steeringShape, wheelShape, WHEEL_RADIUS, WHEELS, wiperShape } from '../car/shape.js';
 import { surfaceHeight } from './plan/terrain.js';
 
 export function createCarView(scene, lite = false) {
-  const car = new THREE.Group();
+  const car = new THREE.Group(); // стоит на земле вместе с колёсами
+  const body = new THREE.Group(); // всё, что на рессорах
+  car.add(body);
   scene.add(car);
-  const lambert = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
-  const mats = {
-    paint: lambert(0x5a1f26), dark: lambert(0x15171b), trim: lambert(0x2a2d33),
-    seat: lambert(0x4a382a), chrome: lambert(0x9aa0a8), tyre: lambert(0x101113),
-    glass: lambert(0x9fc0d8, { transparent: true, opacity: 0.09, depthWrite: false }),
-    head: new THREE.MeshBasicMaterial({ color: 0x55534a }),
-    tail: new THREE.MeshBasicMaterial({ color: 0x5a1412 }),
-  };
-  const unit = new THREE.BoxGeometry(1, 1, 1);
-  /** Брусок: центр x, низ y, центр z, размеры. */
-  const box = (mat, x, y, z, w, h, d, parent = car) => {
-    const mesh = new THREE.Mesh(unit, mat);
-    mesh.scale.set(w, h, d);
-    mesh.position.set(x, y + h / 2, z);
-    parent.add(mesh);
-    return mesh;
-  };
 
-  // Кузов: днище, борта, капот, багажник.
-  box(mats.dark, 0, 0.34, 0, 1.68, 0.16, 3.6);
-  for (const side of [-1, 1]) {
-    box(mats.paint, side * 0.86, 0.46, 0.3, 0.1, 0.56, 2.2);   // двери
-    box(mats.chrome, side * 0.915, 0.86, 0.15, 0.02, 0.04, 0.16); // ручки
-    box(mats.chrome, side * 0.915, 0.86, 0.95, 0.02, 0.04, 0.16);
-    box(mats.paint, side * 1.0, 1.05, -0.78, 0.18, 0.12, 0.08); // зеркала
+  const side = THREE.DoubleSide;
+  const materials = {};
+  const material = (name) => (materials[name] ??= name === 'glass'
+    ? new THREE.MeshLambertMaterial({ color: COLORS.glass, transparent: true, opacity: 0.1, depthWrite: false, side })
+    : GLOWING.includes(name)
+      ? new THREE.MeshBasicMaterial({ color: COLORS[name], side })
+      : new THREE.MeshLambertMaterial({ color: COLORS[name], side }));
+  const vertex = new THREE.MeshLambertMaterial({ vertexColors: true, side });
+
+  function mesh(positions, mat, colors) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+    if (colors) geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
+    geometry.computeVertexNormals();
+    return new THREE.Mesh(geometry, mat);
   }
-  box(mats.paint, 0, 0.46, -1.35, 1.82, 0.5, 1.1);
-  box(mats.paint, 0, 0.46, 1.62, 1.82, 0.56, 0.56);
-  box(mats.chrome, 0, 0.46, -1.93, 1.5, 0.14, 0.06);
-  box(mats.chrome, 0, 0.46, 1.93, 1.5, 0.14, 0.06);
-  [-0.6, 0.6].forEach((x) => box(mats.head, x, 0.68, -1.91, 0.34, 0.16, 0.03));
-  [-0.66, 0.66].forEach((x) => box(mats.tail, x, 0.72, 1.91, 0.3, 0.14, 0.03));
 
-  // Стойки, крыша и стёкла.
-  for (const side of [-1, 1]) {
-    for (const z of [-0.72, 0.42, 1.36]) box(mats.paint, side * 0.86, 1.0, z, 0.07, 0.72, 0.07);
-    box(mats.glass, side * 0.87, 1.02, 0.32, 0.015, 0.66, 2.0);
+  /** По мешу на материал; на слабом телефоне всё непрозрачное — одним мешем. */
+  function add(parent, parts) {
+    const all = [];
+    const tint = [];
+    for (const [name, positions] of Object.entries(parts)) {
+      if (!lite || name === 'glass' || GLOWING.includes(name)) {
+        parent.add(mesh(positions, material(name)));
+        continue;
+      }
+      const color = new THREE.Color(COLORS[name]);
+      for (let i = 0; i < positions.length; i += 3) {
+        all.push(positions[i], positions[i + 1], positions[i + 2]);
+        tint.push(color.r, color.g, color.b);
+      }
+    }
+    if (all.length) parent.add(mesh(all, vertex, tint));
   }
-  box(mats.paint, 0, 1.72, 0.32, 1.82, 0.08, 2.2);
-  box(mats.glass, 0, 1.02, -0.74, 1.66, 0.68, 0.015);
-  box(mats.glass, 0, 1.02, 1.37, 1.66, 0.68, 0.015);
 
-  // Салон: сиденья и панель.
-  for (const seat of SEATS) {
-    box(mats.seat, seat.x, 0.5, seat.z + 0.02, 0.56, 0.14, 0.5);
-    box(mats.seat, seat.x, 0.6, seat.z + 0.33, 0.56, 0.56, 0.12);
-    box(mats.seat, seat.x, 1.17, seat.z + 0.35, 0.24, 0.14, 0.09);
-  }
-  box(mats.dark, 0, 0.8, -0.68, 1.66, 0.22, 0.24);
-  box(mats.trim, -0.42, 1.0, -0.66, 0.52, 0.14, 0.1); // козырёк приборов
-  box(mats.trim, 0, 0.82, -0.555, 0.26, 0.16, 0.02);  // центральная консоль
+  add(body, bodyShape(lite));
 
-  // Руль: наклонён к водителю, вращается вокруг своей оси.
+  // Руль наклонён к водителю; руки на нём видны только тому, кто ведёт.
   const column = new THREE.Group();
-  column.position.set(-0.42, 0.97, -0.42);
-  column.rotation.x = -0.42;
+  column.position.set(STEERING.x, STEERING.y, STEERING.z);
+  column.rotation.x = STEERING.tilt;
   const wheel = new THREE.Group();
-  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.022, 8, 28), mats.dark));
-  box(mats.trim, 0, -0.018, 0, 0.3, 0.036, 0.02, wheel);
-  box(mats.trim, 0, -0.16, 0, 0.036, 0.15, 0.02, wheel);
-  box(mats.chrome, 0, -0.035, 0.012, 0.07, 0.07, 0.012, wheel);
+  const hands = new THREE.Group();
+  const steering = steeringShape(lite);
+  add(wheel, steering.wheel);
+  add(hands, steering.hands);
+  wheel.add(hands);
   column.add(wheel);
-  car.add(column);
+  body.add(column);
+
+  // Дворники лежат внизу стекла и машут в дождь.
+  const wipers = [-0.45, 0.25].map((x) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 1.07, -0.775);
+    pivot.rotation.x = 0.4; // по наклону стекла
+    const arm = new THREE.Group();
+    add(arm, wiperShape());
+    pivot.add(arm);
+    body.add(pivot);
+    return arm;
+  });
+  let wipe = 0;
 
   // Приборы рисуются на холсте и светятся сами.
   const canvas = document.createElement('canvas');
@@ -78,8 +82,8 @@ export function createCarView(scene, lite = false) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const cluster = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.12), new THREE.MeshBasicMaterial({ map: texture }));
-  cluster.position.set(-0.42, 1.07, -0.604);
-  car.add(cluster);
+  cluster.position.set(-0.42, 1.07, -0.57);
+  body.add(cluster);
   let drawn = '';
 
   function dial(cx, value, color, label) {
@@ -108,51 +112,71 @@ export function createCarView(scene, lite = false) {
     drawn = key;
     ctx.fillStyle = '#080b11';
     ctx.fillRect(0, 0, 256, 64);
-    dial(70, Math.min(1, speed / 40), '#8fc4ff', `${speed} км/ч`);
+    dial(70, Math.min(1, speed / 50), '#8fc4ff', `${speed} км/ч`);
     dial(186, fuel / 100, fuel > 15 ? '#e8c84a' : '#ff5a4f', `БЕНЗИН ${fuel}%`);
     texture.needsUpdate = true;
   }
   draw(0, CAR.startFuel);
 
-  // Колёса: передние поворачиваются, все крутятся.
-  const tyre = new THREE.CylinderGeometry(0.36, 0.36, 0.22, 16);
-  tyre.rotateZ(Math.PI / 2);
-  const hub = new THREE.BoxGeometry(0.235, 0.34, 0.08);
-  const wheels = [[-0.86, -1.3], [0.86, -1.3], [-0.86, 1.3], [0.86, 1.3]].map(([x, z]) => {
+  // Колёса: передние поворачиваются, все крутятся. Геометрия одна на каждую сторону.
+  const wheels = WHEELS.map(([x, z]) => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 0.36, z);
+    pivot.position.set(x, WHEEL_RADIUS, z);
     const spin = new THREE.Group();
-    spin.add(new THREE.Mesh(tyre, mats.tyre), new THREE.Mesh(hub, mats.chrome));
+    add(spin, wheelShape(Math.sign(x), lite));
     pivot.add(spin);
     car.add(pivot);
     return { pivot, spin, front: z < 0 };
   });
 
   // Фары: один прожектор всегда в сцене, чтобы не перекомпилировать шейдеры.
-  const beam = new THREE.SpotLight(0xfff0cc, 0, 34, 0.55, 0.6, 1.2);
+  const beam = new THREE.SpotLight(0xfff0cc, 0, 38, 0.55, 0.6, 1.2);
   beam.position.set(0, 0.8, -2.0);
   beam.target.position.set(0, 0.2, -9);
   car.add(beam, beam.target);
 
+  // Подвеска: кузов клюёт при торможении, кренится в повороте и дрожит на ухабах.
+  let speedBefore = 0;
+  let pitch = 0;
+  let lean = 0;
+  let travelled = 0;
+
   return {
-    update(pos, state) {
+    /** extra: { dt, wet, drives } — время кадра, идёт ли дождь, за рулём ли этот игрок. */
+    update(pos, state, { dt = 0, wet = false, drives = false } = {}) {
       car.position.set(pos.x, pos.y, pos.z);
       // Наклон по склону: высота земли у передней и задней оси, у левого и правого борта.
       const sin = Math.sin(pos.yaw);
       const cos = Math.cos(pos.yaw);
       const at = (x, z) => surfaceHeight(pos.x + cos * x + sin * z, pos.z - sin * x + cos * z);
       car.rotation.set(
-        Math.atan2(at(0, -1.3) - at(0, 1.3), 2.6), pos.yaw, Math.atan2(at(0.86, 0) - at(-0.86, 0), 1.72), 'YXZ',
+        Math.atan2(at(0, -1.3) - at(0, 1.3), 2.6), pos.yaw, Math.atan2(at(0.83, 0) - at(-0.83, 0), 1.66), 'YXZ',
       );
+      if (dt > 0) {
+        const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+        const push = clamp((state.speed - speedBefore) / dt, 10);
+        speedBefore = state.speed;
+        const k = 1 - Math.exp(-6 * dt);
+        pitch += (clamp(push * 0.004, 0.035) - pitch) * k;
+        lean += (clamp(-state.steer * state.speed * 0.0042 - state.slip * 0.008, 0.045) - lean) * k;
+        travelled += Math.abs(state.speed) * dt;
+        body.rotation.set(pitch, 0, lean);
+        body.position.y = Math.abs(state.speed) > 0.5
+          ? Math.sin(travelled * 5.3) * Math.sin(travelled * 2.1) * 0.012 : 0;
+      }
       wheel.rotation.z = -state.steer * 2.2;
+      hands.visible = drives;
       for (const w of wheels) {
         w.spin.rotation.x = -state.roll;
         if (w.front) w.pivot.rotation.y = -state.steer * CAR.maxSteer;
       }
-      beam.intensity = state.lights ? 60 : 0;
+      const working = wet && state.seats[0] !== null;
+      wipe = working ? wipe + dt * 3.4 : 0;
+      for (const arm of wipers) arm.rotation.z = -1.35 + (working ? (1 - Math.cos(wipe)) * 0.95 : 0);
+      beam.intensity = state.lights ? 75 : 0;
       beam.visible = !lite || state.lights;
-      mats.head.color.setHex(state.lights ? 0xfff3d0 : 0x55534a);
-      mats.tail.color.setHex(state.lights ? 0xff3028 : 0x5a1412);
+      material('head').color.setHex(state.lights ? 0xfff3d0 : COLORS.head);
+      material('tail').color.setHex(state.lights ? 0xff3028 : COLORS.tail);
       draw(Math.round(Math.abs(state.speed) * 3.6), Math.ceil(state.fuel));
     },
   };

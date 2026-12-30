@@ -20,6 +20,9 @@ export function createAmbience() {
   let beds = null;    // вода, листва и свист ветра: громкость и сторона
   let voices = 0;     // разовых звуков природы играет сейчас
   const scape = createSoundscape();
+  let motor = null;   // мотор, шины и дождь по крыше — создаются один раз
+  let gear = 0;
+  let last = null;    // что было с машиной в прошлый кадр
   const volume = { sfx: 0.8, music: 0.7 };
 
   function applyVolume() {
@@ -254,6 +257,43 @@ export function createAmbience() {
     } else tone({ type: 'sawtooth', from: 75, to: 60, at: 0.18, length: 0.3, volume: 0.22 * near, filter: 280 });
   }
 
+  /** Постоянные голоса машины: пока тихо, ничего не стоят на слух. */
+  function createMotor() {
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    const pan = ctx.createStereoPanner();
+    out.connect(pan).connect(sfx);
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 500;
+    low.connect(out);
+    // Два расстроенных тона дают «тарахтение».
+    const oscs = [['sawtooth', 1, 0.5], ['square', 0.5, 0.35]].map(([type, ratio, level]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.value = 40 * ratio;
+      gain.gain.value = level;
+      osc.connect(gain).connect(low);
+      osc.start();
+      return { osc, ratio };
+    });
+    const noisy = (type, frequency) => {
+      const source = ctx.createBufferSource();
+      source.buffer = noiseBuffer;
+      source.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = frequency;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(filter).connect(gain).connect(sfx);
+      source.start();
+      return { filter, gain };
+    };
+    return { out, pan, low, oscs, tyres: noisy('lowpass', 700), roof: noisy('bandpass', 2600) };
+  }
+
   /** Удар кулаком по дереву. */
   function thump(at, volume, frequency = 130, out = sfx) {
     tone({ from: frequency, to: frequency * 0.45, at, length: 0.16, volume, out });
@@ -369,6 +409,75 @@ export function createAmbience() {
     empty() {
       if (!ctx || ctx.state !== 'running') return;
       burst({ length: 0.03, volume: 0.35, frequency: 2600, type: 'bandpass' });
+    },
+    /**
+     * Звуки машины по её состоянию — сеть для них ничего не присылает.
+     * view: { right, inside, wet, surface }.
+     */
+    car(dt, state, listener, view) {
+      if (!ctx || ctx.state !== 'running') return;
+      motor ??= createMotor();
+      const now = ctx.currentTime;
+      const { gain, pan, distance } = place(listener, view.right, { x: state.x, y: state.y + 1, z: state.z });
+      const near = view.inside ? 1 : distance > 45 ? 0 : gain;
+      const riders = state.seats.filter((s) => s !== null).length;
+      const running = state.seats[0] !== null && state.fuel > 0;
+      const speed = Math.abs(state.speed);
+
+      // Четыре «передачи»: обороты растут и падают при переключении.
+      const step = 3.2;
+      const next = Math.min(3, Math.floor(speed / step));
+      if (next !== gear) {
+        if (running && near > 0.3 && next > gear) burst({ length: 0.08, volume: 0.12 * near, frequency: 300 });
+        gear = next;
+      }
+      const revs = 36 + (speed - gear * step) * 11 + gear * 7 + (speed > 0.2 ? 8 : 0);
+      for (const o of motor.oscs) o.osc.frequency.setTargetAtTime(revs * o.ratio, now, 0.08);
+      motor.low.frequency.setTargetAtTime(view.inside ? 260 + speed * 30 : 420 + speed * 60, now, 0.1);
+      motor.out.gain.setTargetAtTime(running ? (0.09 + Math.min(speed, 10) * 0.011) * near : 0, now, running ? 0.12 : 0.3);
+      motor.pan.pan.setTargetAtTime(view.inside ? 0 : pan, now, 0.1);
+
+      // Шины: по гравию и грязи шуршат сильнее и глуше; в заносе визжат.
+      const rough = view.surface === 'ground' ? 1.7 : view.surface === 'mud' ? 1.5 : 1;
+      const skid = Math.min(1, Math.abs(state.slip ?? 0) / 2);
+      motor.tyres.gain.gain.setTargetAtTime((Math.min(speed, 12) * 0.012 * rough + skid * 0.18) * near, now, 0.1);
+      motor.tyres.filter.frequency.setTargetAtTime(skid > 0.2 ? 2400 : view.surface === 'mud' ? 420 : 500 + speed * 70, now, 0.1);
+      // Дождь барабанит по крыше только изнутри.
+      motor.roof.gain.gain.setTargetAtTime(view.inside && view.wet ? 0.14 : 0, now, 0.3);
+
+      if (last && near > 0.05) {
+        // Двери.
+        if (riders !== last.riders) {
+          thump(0, 0.35 * near, 110);
+          burst({ at: 0.02, length: 0.05, volume: 0.2 * near, frequency: 1800, type: 'bandpass' });
+        }
+        // Стартер, когда садятся за руль.
+        if (running && !last.running) {
+          for (let i = 0; i < 5; i++) tone({ type: 'sawtooth', from: 70, to: 95, at: 0.12 + i * 0.11, length: 0.09, volume: 0.2 * near, filter: 700 });
+          tone({ type: 'sawtooth', from: 60, to: 110, at: 0.68, length: 0.4, volume: 0.22 * near, filter: 500 });
+        }
+        // Врезались: скорость пропала разом.
+        if (last.speed > 2.5 && speed === 0) {
+          thump(0, 0.9 * near, 70);
+          burst({ length: 0.3, volume: 0.5 * near, frequency: 2000 });
+        }
+      }
+      last = { riders, running, speed };
+    },
+    /** Меню и пауза: машина замолкает и забывает, что было. */
+    carStop() {
+      last = null;
+      if (!motor) return;
+      for (const g of [motor.out, motor.tyres.gain, motor.roof.gain]) g.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+    },
+    /** Сигнал: два тона, слышно далеко. */
+    horn(spot, listener) {
+      if (!ctx || ctx.state !== 'running') return;
+      const distance = Math.hypot(spot.x - listener.x, spot.z - listener.z);
+      const near = Math.max(0.08, Math.min(1, 10 / (distance + 6)));
+      for (const frequency of [392, 494]) {
+        tone({ type: 'square', from: frequency, length: 0.55, volume: 0.13 * near, filter: frequency * 2 });
+      }
     },
     /** Три удара молотком. */
     craft() {

@@ -4,25 +4,44 @@ import { isFree } from '../player/collision.js';
 import { PLAYER } from '../config.js';
 import { indexOfKind, removeItem } from '../items/inventory.js';
 import { lineOfSight } from '../monster/senses.js';
+import { roadAt } from '../world/plan/roads.js';
 import { HALF_SIZE } from '../world/plan/terrain.js';
 
 export const CAR = {
-  maxSpeed: 9,        // м/с (около 32 км/ч)
-  maxReverse: 3,
-  accel: 4,
+  maxSpeed: 12,       // м/с на сухой дороге (около 43 км/ч)
+  maxReverse: 3.5,
+  accel: 4.5,
   brake: 10,
   friction: 2.5,
   wheelbase: 2.3,
+  softSteer: 12,      // на этой скорости руль действует вдвое слабее
+  slope: 3,           // насколько горка тормозит и разгоняет
+  maxSlip: 4,         // м/с боком в заносе
   maxSteer: 0.6,      // рад
   steerRate: 3,
   startFuel: 60,
   idleFuel: 0.02,     // % в секунду на холостом ходу
   moveFuel: 0.12,     // плюс за движение
-  speedFuel: 0.03,    // плюс за каждый м/с
+  speedFuel: 0.022,    // плюс за каждый м/с
   canister: 40,       // сколько даёт одна канистра
   exitSpeed: 1.5,
   ford: 0.35,      // глубже машина не идёт
 };
+
+/** top — доля скорости, pull — доля разгона, grip — сколько м/с² выдерживают колёса в повороте. */
+export const SURFACES = {
+  road: { top: 1, pull: 1, grip: 9 },
+  wetRoad: { top: 0.9, pull: 0.9, grip: 5.5 },
+  ground: { top: 0.68, pull: 0.8, grip: 6 },
+  mud: { top: 0.5, pull: 0.62, grip: 2.6 },
+};
+
+/** Что под колёсами: дорога и участок у дома — твёрдые, остальное в дождь раскисает. */
+export function surfaceAt(x, z, wet) {
+  const paved = (Math.abs(x) < 40 && Math.abs(z) < 40) || roadAt(x, z).edge < 0.4;
+  if (paved) return wet ? 'wetRoad' : 'road';
+  return wet ? 'mud' : 'ground';
+}
 
 /** Где стоит в начале: в гараже, носом к воротам. */
 export const PARKING = { x: 11.1, z: -12.6, yaw: Math.PI };
@@ -49,7 +68,7 @@ export function toWorld(s, x, z, y = 0) {
 export function createCar(world) {
   const fresh = () => ({
     x: PARKING.x, y: world.groundAt(PARKING.x, PARKING.z), z: PARKING.z, yaw: PARKING.yaw,
-    speed: 0, steer: 0, roll: 0, fuel: CAR.startFuel, lights: false, seats: [null, null, null, null],
+    speed: 0, steer: 0, roll: 0, slip: 0, fuel: CAR.startFuel, lights: false, seats: [null, null, null, null],
   });
   const state = fresh();
   // Три коробки кузова: об них упирается игрок. «glass» — взгляд сквозь окна проходит.
@@ -102,27 +121,44 @@ export function createCar(world) {
     const steer = driven ? input.steer ?? 0 : 0;
     const engine = state.fuel > 0;
 
+    const surface = SURFACES[surfaceAt(state.x, state.z, Boolean(world.wet?.()))];
+    const top = CAR.maxSpeed * surface.top;
+    const pull = CAR.accel * surface.pull;
     state.steer += Math.max(-CAR.steerRate * dt, Math.min(CAR.steerRate * dt, steer - state.steer));
     if (throttle > 0.05) {
       if (state.speed < 0) state.speed = towardZero(state.speed, CAR.brake * dt);
-      else if (engine) state.speed = Math.min(CAR.maxSpeed * throttle, state.speed + CAR.accel * dt);
-      else state.speed = towardZero(state.speed, CAR.friction * dt);
+      else if (!engine) state.speed = towardZero(state.speed, CAR.friction * dt);
+      else if (state.speed > top * throttle) state.speed = Math.max(top * throttle, state.speed - CAR.friction * dt);
+      else state.speed = Math.min(top * throttle, state.speed + pull * dt);
     } else if (throttle < -0.05) {
       if (state.speed > 0) state.speed = towardZero(state.speed, CAR.brake * dt);
-      else if (engine) state.speed = Math.max(CAR.maxReverse * throttle, state.speed - CAR.accel * 0.6 * dt);
+      else if (engine) state.speed = Math.max(CAR.maxReverse * throttle, state.speed - pull * 0.6 * dt);
       else state.speed = towardZero(state.speed, CAR.friction * dt);
     } else state.speed = towardZero(state.speed, CAR.friction * dt);
 
-    if (state.speed !== 0) {
+    if (state.speed !== 0 || state.slip !== 0) {
       const next = { ...state };
-      next.yaw = state.yaw - (state.speed * Math.tan(state.steer * CAR.maxSteer) / CAR.wheelbase) * dt;
-      next.x = state.x - Math.sin(next.yaw) * state.speed * dt;
-      next.z = state.z - Math.cos(next.yaw) * state.speed * dt;
+      // Чем быстрее, тем меньше поворачиваются колёса: не дёргает на дороге.
+      const lock = CAR.maxSteer / (1 + Math.abs(state.speed) / CAR.softSteer);
+      const turn = -(state.speed * Math.tan(state.steer * lock) / CAR.wheelbase);
+      next.yaw = state.yaw + turn * dt;
+      // Колёса не держат — корму и весь кузов несёт наружу поворота.
+      const side = state.speed * turn;
+      const excess = Math.sign(side) * Math.max(0, Math.abs(side) - surface.grip);
+      next.slip = towardZero(state.slip + excess * dt, surface.grip * 0.45 * dt);
+      next.slip = Math.max(-CAR.maxSlip, Math.min(CAR.maxSlip, next.slip));
+      next.x = state.x + (-Math.sin(next.yaw) * state.speed + Math.cos(next.yaw) * next.slip) * dt;
+      next.z = state.z + (-Math.cos(next.yaw) * state.speed - Math.sin(next.yaw) * next.slip) * dt;
       next.y = world.groundAt(next.x, next.z);
-      if (collides(next, blockers)) state.speed = 0;
+      if (collides(next, blockers)) state.speed = state.slip = 0;
       else {
-        Object.assign(state, { x: next.x, y: next.y, z: next.z, yaw: next.yaw });
+        Object.assign(state, { x: next.x, y: next.y, z: next.z, yaw: next.yaw, slip: next.slip });
         state.roll += state.speed * dt / 0.36;
+        // В горку тяжелее, под горку разгоняет. Стоящую машину уклон не трогает.
+        const front = toWorld(state, 0, -1.3);
+        const back = toWorld(state, 0, 1.3);
+        const grade = Math.max(-0.3, Math.min(0.3, (world.groundAt(front.x, front.z) - world.groundAt(back.x, back.z)) / 2.6));
+        if (state.speed !== 0) state.speed -= grade * CAR.slope * dt;
         placeBoxes();
       }
     }
@@ -200,7 +236,7 @@ export function createCar(world) {
     },
     restore(saved) {
       Object.assign(state, fresh(), saved);
-      state.speed = 0;
+      state.speed = state.slip = 0;
       placeBoxes();
     },
     reset() {

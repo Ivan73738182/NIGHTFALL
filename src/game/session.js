@@ -31,6 +31,7 @@ export function createSession() {
   const world = createWorld();
   const home = createHome();
   world.wards = home.wards;
+  world.wet = () => home.data.weather === 'rain' || home.data.weather === 'storm';
   world.hour = () => home.data.time;
   world.lamps = home.powered;
   world.dark = () => !home.powered(); // без электричества дом не убежище
@@ -328,6 +329,16 @@ export function createSession() {
     return react;
   }
 
+  /** Сигнал: только водитель. Друзей зовёт, но и монстр слышит. */
+  function honk(p) {
+    if (seatOf(p) !== 0 || p.attackWait > 0) return;
+    p.attackWait = 1;
+    const at = { x: car.state.x, y: car.state.y + 1, z: car.state.z };
+    emit('horn', { at });
+    makeNoise(p.vitals, NOISE.horn);
+    monster.hear({ x: at.x, y: car.state.y, z: at.z }, NOISE.horn);
+  }
+
   function shoot(p, item) {
     if (item.ammo <= 0) return;
     item.ammo -= 1;
@@ -366,7 +377,7 @@ export function createSession() {
   }
 
   /**
-   * Действие игрока. { type: 'use', key } | 'torch' | 'select' | 'move' | 'drop' | 'give' | 'exit' | 'craft' | 'attack' | 'reload'
+   * Действие игрока. { type: 'use', key } | 'torch' | 'select' | 'move' | 'drop' | 'give' | 'exit' | 'craft' | 'attack' | 'reload' | 'horn'
    */
   function act(id, action) {
     const p = players.get(id);
@@ -428,6 +439,9 @@ export function createSession() {
         break;
       case 'reload':
         reload(p);
+        break;
+      case 'horn':
+        honk(p);
         break;
       case 'exit':
         if (seat >= 0 && !leaveCar(p)) say('Здесь не выйти', id);
@@ -685,8 +699,8 @@ export function createSession() {
       items.state.searched = snap.items.searched;
     }
     // Водитель ведёт машину сам: от хоста берём всё, кроме её движения.
-    const { x, y, z, yaw, speed, steer, roll } = car.state;
-    car.sync(keepCar ? { ...snap.car, x, y, z, yaw, speed, steer, roll } : snap.car);
+    const { x, y, z, yaw, speed, steer, roll, slip } = car.state;
+    car.sync(keepCar ? { ...snap.car, x, y, z, yaw, speed, steer, roll, slip } : snap.car);
     Object.assign(monster.pos, snap.monster.pos);
     const { pos, ...rest } = snap.monster;
     Object.assign(monster, rest);

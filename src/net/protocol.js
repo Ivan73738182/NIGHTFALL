@@ -5,10 +5,10 @@ import { isColor, joinRoster } from '../player/colors.js';
 import { createDrivePredictor } from './drive.js';
 import { createStreams } from './interp.js';
 
-export const PROTOCOL = 13;
+export const PROTOCOL = 14;
 const STATE_EVERY = 1 / 20;
 const MOVE_EVERY = 1 / 30;
-const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit', 'craft', 'attack', 'reload']);
+const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit', 'craft', 'attack', 'reload', 'horn']);
 
 const parse = (text) => {
   try {

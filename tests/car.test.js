@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLAYER, TICK } from '../src/config.js';
 import { isFree } from '../src/player/collision.js';
-import { CAR, createCar, SEATS, toWorld } from '../src/car/car.js';
+import { CAR, createCar, SEATS, surfaceAt, toWorld } from '../src/car/car.js';
+import { bodyShape, wheelShape } from '../src/car/shape.js';
 import { createItemWorld } from '../src/items/world.js';
 import { count } from '../src/items/inventory.js';
 import { createNav } from '../src/monster/nav.js';
@@ -101,4 +102,67 @@ test('без водителя стоит; на ходу не выйти; мон�
 test('машина не сбивает навигацию монстра', () => {
   const { world } = setup();
   assert.ok(createNav(world.boxes, world.groundAt).isFreeAt(11.1, 5));
+});
+
+test('по дороге быстрее, чем по земле, а в грязи тяжелее всего', () => {
+  const top = (wet, x, z) => {
+    const world = { boxes: [], groundAt: () => 0, wet: () => wet };
+    const car = createCar(world);
+    Object.assign(car.state, { x, z, yaw: 0, y: 0 });
+    car.enter(0, 'я');
+    for (let i = 0; i < 6 / TICK; i++) {
+      Object.assign(car.state, { x, z });
+      car.update(TICK, { throttle: 1 });
+    }
+    return car.state.speed;
+  };
+  const [rx, rz] = ROAD[Math.floor(ROAD.length / 2)];
+  assert.equal(surfaceAt(rx, rz, false), 'road');
+  const off = [90, 120, 150].flatMap((v) => [[v, v], [-v, v], [v, -v]]).find(([x, z]) => surfaceAt(x, z, false) === 'ground');
+  assert.ok(top(false, rx, rz) > 11);
+  assert.ok(top(false, ...off) < top(true, rx, rz));
+  assert.ok(top(true, ...off) < top(false, ...off));
+});
+
+test('резкий поворот в грязи срывает в занос наружу, на тихом ходу — нет', () => {
+  const slide = (speed) => {
+    const car = createCar({ boxes: [], groundAt: () => 0, wet: () => true });
+    Object.assign(car.state, { x: 120, z: 120, yaw: 0, y: 0, speed });
+    car.enter(0, 'я');
+    for (let i = 0; i < 1 / TICK; i++) car.update(TICK, { throttle: 1, steer: 1 });
+    return car.state.slip;
+  };
+  assert.ok(slide(6) < -0.5, 'вправо руль — несёт влево');
+  const slow = createCar({ boxes: [], groundAt: () => 0 });
+  Object.assign(slow.state, { x: 120, z: 120, speed: 2 });
+  slow.enter(0, 'я');
+  for (let i = 0; i < 20; i++) slow.update(TICK, { throttle: 0.2, steer: 1 });
+  assert.equal(slow.state.slip, 0);
+});
+
+test('горка тормозит на подъёме', () => {
+  const run = (slope) => {
+    const car = createCar({ boxes: [], groundAt: (x, z) => -z * slope });
+    Object.assign(car.state, { x: 0, z: 0, yaw: 0, speed: 5 });
+    car.enter(0, 'я');
+    for (let i = 0; i < 1 / TICK; i++) car.update(TICK, { throttle: 0 });
+    return car.state.speed;
+  };
+  assert.ok(run(0.2) < run(0) && run(0) < run(-0.2));
+});
+
+test('форма машины укладывается в габариты и легче на слабом телефоне', () => {
+  const count = (parts) => Object.values(parts).reduce((n, v) => n + v.length / 9, 0);
+  for (const lite of [false, true]) {
+    for (const v of Object.values(bodyShape(lite))) {
+      for (let i = 0; i < v.length; i += 3) {
+        assert.ok(Math.abs(v[i]) <= 1.07, `ширина ${v[i]}`);
+        assert.ok(v[i + 1] >= 0.3 && v[i + 1] <= 2.1, `высота ${v[i + 1]}`);
+        assert.ok(v[i + 2] >= -2.05 && v[i + 2] <= 2.1, `длина ${v[i + 2]}`);
+      }
+    }
+  }
+  assert.ok(count(bodyShape(true)) < count(bodyShape(false)));
+  assert.ok(count(wheelShape(1, true)) < count(wheelShape(1, false)));
+  assert.ok(count(bodyShape(false)) < 6000);
 });

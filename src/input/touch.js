@@ -94,6 +94,8 @@ export function createTouchControls(root) {
   let onLight = null;
   let onAttack = null;
   let onReload = null;
+  let onHorn = null;
+  $('#btn-horn').addEventListener('pointerdown', () => onHorn?.());
   $('#btn-reload').addEventListener('pointerdown', () => onReload?.());
   $('#btn-attack').addEventListener('pointerdown', () => onAttack?.());
   $('#btn-use').addEventListener('pointerdown', () => onUse?.());
@@ -161,6 +163,9 @@ export function createTouchControls(root) {
     stand() {
       held.crouch = false;
       $('#btn-crouch').classList.remove('pressed');
+    },
+    onHorn(handler) {
+      onHorn = handler;
     },
     onReload(handler) {
       onReload = handler;

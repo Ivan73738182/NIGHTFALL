@@ -110,6 +110,12 @@ html, body {
 }
 #btn-reload[hidden] { display: none; }
 #btn-reload.wait { opacity: 0.45; }
+#btn-horn {
+  width: 66px; height: 66px;
+  right: calc(env(safe-area-inset-right) + 36px);
+  bottom: 176px;
+}
+#btn-horn[hidden] { display: none; }
 #btn-crouch {
   width: 70px; height: 70px;
   right: calc(env(safe-area-inset-right) + 132px);
@@ -395,7 +401,7 @@ html, body {
 #dash label { grid-column: 1 / -1; display: grid; gap: 3px; }
 #dash .bar { width: 96px; }
 #bar-fuel { background: #e8c84a; }
-.driving #btn-jump, .driving #btn-run, .driving #btn-crouch, .down #dash, .down #btn-exit, .down #btn-attack, .down #btn-reload { display: none; }
+.driving #btn-jump, .driving #btn-run, .driving #btn-crouch, .down #dash, .down #btn-exit, .down #btn-attack, .down #btn-reload, .down #btn-horn { display: none; }
 #btn-exit { left: auto; right: calc(env(safe-area-inset-right) + 28px); bottom: 96px; transform: none; }
 #btn-exit[hidden] { display: none; }
 
