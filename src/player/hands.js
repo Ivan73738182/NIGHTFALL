@@ -2,6 +2,7 @@
 // Всё держится в пределах 30 см от камеры, поэтому не уходит в стены.
 import * as THREE from 'three';
 import { createItemModel } from '../items/models.js';
+import { weaponOf } from '../items/weapons.js';
 
 export function createHands(camera) {
   const tinted = [];
@@ -36,12 +37,15 @@ export function createHands(camera) {
   const scales = {
     torch: 0.52, medkit: 0.34, wood: 0.34, fuel: 0.3,
     branch: 0.3, planks: 0.3, metal: 0.38, plastic: 0.42, cloth: 0.36, parts: 0.4, battery: 0.6,
+    club: 0.55, pipe: 0.5, axe: 0.52,
   };
+  const SWING = 0.38; // секунд на взмах
+  let swinging = 0;
   let shown = null;
   let raise = 0;
   let time = 0;
 
-  return function update(item, dt, player, brightness) {
+  function update(item, dt, player, brightness) {
     const kind = item?.kind ?? null;
     if (kind !== shown) {
       shown = kind;
@@ -51,6 +55,11 @@ export function createHands(camera) {
         if (!models[kind]) {
           models[kind] = createItemModel(kind, (color) => material(color));
           models[kind].scale.setScalar(scales[kind]);
+          // Оружие держим за рукоять, концом вверх.
+          if (weaponOf(item)) {
+            models[kind].rotation.x = 0.95;
+            models[kind].position.set(0, 0.045, -0.035);
+          }
         }
         holder.add(models[kind]);
       }
@@ -62,6 +71,17 @@ export function createHands(camera) {
     time += dt * (1.5 + speed * 2.2);
     const sway = 0.0015 + Math.min(speed, 5) * 0.0011;
     root.position.set(0.135 + Math.cos(time) * sway, -0.105 - (1 - raise) * 0.1 + Math.sin(time * 2) * sway, -0.235);
+    // Взмах двигает только руку: камера и ходьба не меняются.
+    swinging = Math.max(0, swinging - dt);
+    const k = swinging ? 1 - swinging / SWING : 0;
+    const wind = k && k < 0.25 ? Math.sin((k / 0.25) * Math.PI) : 0;
+    const chop = k > 0.15 ? Math.sin(((k - 0.15) / 0.85) * Math.PI) : 0;
+    root.rotation.set(wind * 0.35 - chop * 1.05, chop * 0.45, chop * 0.35);
+    root.position.x -= chop * 0.085;
+    root.position.y += wind * 0.02 - chop * 0.015;
+    root.position.z -= chop * 0.035;
     for (const { mat, base } of tinted) mat.color.copy(base).multiplyScalar(brightness);
-  };
+  }
+  update.swing = () => { swinging = SWING; };
+  return update;
 }

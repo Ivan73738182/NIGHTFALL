@@ -2,12 +2,14 @@
 import { addItem, amount, canAdd, ITEMS, takeOne } from '../items/inventory.js';
 import { BUILDINGS } from '../world/plan/buildings.js';
 
-/** Что можно сделать на верстаке. Оружие появится вместе с ближним боем. */
+/** Что можно сделать на верстаке. */
 export const RECIPES = [
   { id: 'medkit', out: 'medkit', cost: { cloth: 3, plastic: 1 } },
   { id: 'battery', out: 'battery', cost: { plastic: 2, metal: 1 } },
   { id: 'parts', out: 'parts', cost: { metal: 3, plastic: 1 } },
   { id: 'wood', out: 'wood', cost: { planks: 2 } },
+  { id: 'club', out: 'club', cost: { planks: 2, cloth: 1 } },
+  { id: 'axe', out: 'axe', cost: { metal: 3, planks: 2, parts: 1 } },
 ];
 
 /** Ремонт на месте. */

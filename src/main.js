@@ -22,6 +22,7 @@ import { EYE, SEATS, toWorld } from './car/car.js';
 import { createCarView } from './world/car.js';
 import { createPrintsView } from './events/views.js';
 import { heldItem, indexOfKind } from './items/inventory.js';
+import { weaponOf } from './items/weapons.js';
 import { createItemViews } from './items/views.js';
 import { createHands } from './player/hands.js';
 import { createAvatar } from './player/avatar.js';
@@ -132,6 +133,21 @@ function act(action) {
 const torchButton = document.querySelector('#btn-light');
 controls.onLight(() => act({ type: 'torch' }));
 
+const attackButton = document.querySelector('#btn-attack');
+/** Удар тем, что в руке. false — в руке не оружие. */
+function strike() {
+  if (!weaponOf(heldItem(me.inventory)) || seatIndex() >= 0) return false;
+  const weapon = session.weaponReady(self);
+  if (weapon) {
+    act({ type: 'attack' });
+    updateHands.swing();
+    ambience.whoosh();
+  }
+  return true;
+}
+controls.onAttack(strike);
+
+
 const desktop = createDesktopControls(controls, document.querySelector('#hud'), {
   playing: () => mode === 'game' && !bagUI.isOpen(),
   use: () => {
@@ -139,6 +155,7 @@ const desktop = createDesktopControls(controls, document.querySelector('#hud'), 
     else useFocused();
   },
   light: () => act({ type: 'torch' }),
+  attack: () => strike(),
   select: (index) => act({ type: 'select', index }),
   // Колесо перебирает быстрые слоты.
   scroll: (step) => {
@@ -252,6 +269,7 @@ function handle(events) {
     } else if (e.type === 'scare') ambience.scare(e.kind, e.at, camera.position);
     else if (e.type === 'door') ambience.door(e.open);
     else if (e.type === 'craft') ambience.craft();
+    else if (e.type === 'swing') ambience.swing(e.hit, e.at, camera.position, e.by === self);
     else if (e.type === 'appeared') Object.assign(monsterPrevious, monster.pos);
     else if (e.type === 'down') {
       bagUI.close();
@@ -294,6 +312,9 @@ function updateStatus(dt) {
   const seat = seatIndex();
   torchButton.disabled = downedNow() || (seat < 0 ? indexOfKind(me.inventory, 'torch') < 0 : seat !== 0);
   torchButton.classList.toggle('on', seat < 0 ? lit : car.state.lights);
+  const weapon = seat < 0 && !downedNow() ? weaponOf(held) : null;
+  attackButton.hidden = !weapon;
+  attackButton.classList.toggle('wait', Boolean(weapon) && !session.weaponReady(self));
   torchLight.intensity = lit ? 30 * Math.min(1, 0.35 + held.charge / 30) : 0;
   if ((toastTime -= dt) <= 0) toast.classList.remove('show');
   updateVitals();

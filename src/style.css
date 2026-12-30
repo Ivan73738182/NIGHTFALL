@@ -88,6 +88,14 @@ html, body {
   right: calc(env(safe-area-inset-right) + 40px);
   bottom: 192px;
 }
+#btn-attack {
+  width: 74px; height: 74px;
+  right: calc(env(safe-area-inset-right) + 132px);
+  bottom: 122px;
+  border-color: rgba(255, 150, 120, 0.55);
+}
+#btn-attack[hidden] { display: none; }
+#btn-attack.wait { opacity: 0.45; }
 #btn-crouch {
   width: 70px; height: 70px;
   right: calc(env(safe-area-inset-right) + 132px);
@@ -290,6 +298,9 @@ html, body {
 .slot.cloth { color: #cbb8d8; }
 .slot.parts { color: #e0c46a; }
 .slot.battery { color: #f0d860; }
+.slot.club { color: #d9ab74; }
+.slot.pipe { color: #aab6c4; }
+.slot.axe { color: #ff9d80; }
 .slot.bag { margin-left: 8px; border-radius: 50%; }
 
 #backpack {
@@ -368,7 +379,7 @@ html, body {
 #dash label { grid-column: 1 / -1; display: grid; gap: 3px; }
 #dash .bar { width: 96px; }
 #bar-fuel { background: #e8c84a; }
-.driving #btn-jump, .driving #btn-run, .driving #btn-crouch, .down #dash, .down #btn-exit { display: none; }
+.driving #btn-jump, .driving #btn-run, .driving #btn-crouch, .down #dash, .down #btn-exit, .down #btn-attack { display: none; }
 #btn-exit { left: auto; right: calc(env(safe-area-inset-right) + 28px); bottom: 96px; transform: none; }
 #btn-exit[hidden] { display: none; }
 
@@ -643,6 +654,7 @@ html, body {
   width: min(92vw, 440px);
   max-height: 94vh;
   overflow-y: auto;
+  touch-action: pan-y; /* список рецептов листается пальцем */
   padding: 12px 18px;
   border-radius: 20px;
   border: 1px solid rgba(214, 224, 240, 0.18);

@@ -5,10 +5,10 @@ import { isColor, joinRoster } from '../player/colors.js';
 import { createDrivePredictor } from './drive.js';
 import { createStreams } from './interp.js';
 
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 const STATE_EVERY = 1 / 20;
 const MOVE_EVERY = 1 / 30;
-const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit', 'craft']);
+const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit', 'craft', 'attack']);
 
 const parse = (text) => {
   try {
@@ -163,7 +163,8 @@ export function createClient({ session, transport, id, color, on, now = clock })
     // Неподтверждённое накладываем поверх снимка, иначе фонарик «мигал бы» назад.
     const ack = session.players.get(id)?.ack ?? 0;
     unconfirmed = unconfirmed.filter((u) => u.n > ack);
-    for (const u of unconfirmed) session.predict(id, u.a);
+    // Удар повторно не накладываем: силы за него уже потрачены.
+    for (const u of unconfirmed) if (u.a.type !== 'attack') session.predict(id, u.a);
     on.events(m.events);
   }
 

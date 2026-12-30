@@ -6,14 +6,16 @@ import { benchNear, BRACEABLE, costText, craft, missing, RECIPES, REPAIRS, spend
 import { createDirector } from '../events/director.js';
 import { findInteraction } from '../home/interactions.js';
 import { createHome } from '../home/state.js';
-import { heldItem, ITEMS, label, moveItem, selectSlot, takeOne, toggleTorch } from '../items/inventory.js';
+import { heldItem, ITEMS, label, moveItem, removeItem, selectSlot, takeOne, toggleTorch } from '../items/inventory.js';
 import { containerAt, scatterLoot } from '../items/loot.js';
 import { createItemWorld, giveItem, HAND_REACH, reviveAlly } from '../items/world.js';
+import { weaponOf } from '../items/weapons.js';
+import { strikeHit } from './melee.js';
 import { createMonster } from '../monster/brain.js';
 import { createNav, inSafeZone } from '../monster/nav.js';
 import { lineOfSight } from '../monster/senses.js';
 import { createPlayer, stepPlayer } from '../player/physics.js';
-import { createVitals, damage, makeNoise, NOISE, stepVitals, VITALS } from '../player/vitals.js';
+import { createVitals, damage, exert, makeNoise, NOISE, stepVitals, VITALS } from '../player/vitals.js';
 import { createWorld } from '../world/collision.js';
 import { STREET_LAMPS } from '../world/plan/lamps.js';
 
@@ -63,6 +65,8 @@ export function createSession() {
       drive: { throttle: 0, steer: 0 },
       epoch: 0, // растёт при каждом переносе игрока, чтобы отбросить старые пакеты гостя
       ack: 0, // номер последнего выполненного действия гостя
+      swing: 0, // счётчик ударов: по нему другие телефоны играют замах
+      attackWait: 0,
     };
   }
 
@@ -272,8 +276,37 @@ export function createSession() {
     return null;
   }
 
+  /** Можно ли сейчас ударить: в руке оружие, прошла пауза, есть силы. */
+  function weaponReady(id) {
+    const p = players.get(id);
+    if (!p || p.vitals.state !== 'alive' || seatOf(p) >= 0 || p.attackWait > 0) return null;
+    const weapon = weaponOf(heldItem(p.inventory));
+    return weapon && p.vitals.stamina >= weapon.stamina ? weapon : null;
+  }
+
+  function attack(p) {
+    const weapon = weaponReady(p.id);
+    if (!weapon) return;
+    const inv = p.inventory;
+    const item = heldItem(inv);
+    exert(p.vitals, weapon.stamina);
+    // Гостю пауза чуть короче: пакеты приходят неровно.
+    p.attackWait = weapon.cooldown * (p.remote ? 0.75 : 1);
+    p.swing += 1;
+    const hit = strikeHit(p.body, p.look.yaw, weapon.reach, monster, (a, b) => world.between?.(a, b) ?? world.boxes);
+    emit('swing', { by: p.id, hit, at: { x: p.body.pos.x, y: p.body.pos.y + 1.2, z: p.body.pos.z } });
+    if (!hit) return;
+    makeNoise(p.vitals, NOISE.door);
+    if (hit === 'monster') monster.strike(p.body.pos);
+    item.dur = (item.dur ?? weapon.dur) - 1;
+    if (item.dur <= 0) {
+      removeItem(inv, inv.held);
+      say(`${ITEMS[item.kind].name}: сломалось`, p.id);
+    }
+  }
+
   /**
-   * Действие игрока. { type: 'use', key } | 'torch' | 'select' | 'move' | 'drop' | 'give' | 'exit'
+   * Действие игрока. { type: 'use', key } | 'torch' | 'select' | 'move' | 'drop' | 'give' | 'exit' | 'craft' | 'attack'
    */
   function act(id, action) {
     const p = players.get(id);
@@ -330,6 +363,9 @@ export function createSession() {
         }
         break;
       }
+      case 'attack':
+        attack(p);
+        break;
       case 'exit':
         if (seat >= 0 && !leaveCar(p)) say('Здесь не выйти', id);
         break;
@@ -345,7 +381,13 @@ export function createSession() {
     const p = players.get(id);
     if (!p || p.vitals.state !== 'alive') return;
     const seat = seatOf(p);
-    if (action.type === 'torch') {
+    if (action.type === 'attack') {
+      // Силы и паузу гость считает у себя, исход удара — у хоста.
+      const weapon = weaponReady(id);
+      if (!weapon) return;
+      exert(p.vitals, weapon.stamina);
+      p.attackWait = weapon.cooldown;
+    } else if (action.type === 'torch') {
       if (seat === 0) car.state.lights = !car.state.lights;
       else if (seat < 0) toggleTorch(p.inventory);
     } else if (action.type === 'select') {
@@ -360,6 +402,7 @@ export function createSession() {
     const p = players.get(id);
     if (!p) return;
     const seat = seatOf(p);
+    p.attackWait = Math.max(0, p.attackWait - dt);
     const allowed = stepVitals(p.vitals, command, p.body, dt);
     if (seat >= 0) {
       Object.assign(p.body.pos, toWorld(car.state, SEATS[seat].x, SEATS[seat].z));
@@ -457,6 +500,7 @@ export function createSession() {
         // Гость: таймеры здоровья и шум считаем здесь.
         if (seatOf(p) >= 0) Object.assign(p.body.pos, toWorld(car.state, SEATS[seatOf(p)].x, SEATS[seatOf(p)].z));
         stepVitals(p.vitals, IDLE, p.body, dt);
+        p.attackWait = Math.max(0, p.attackWait - dt);
         if (seatOf(p) >= 0) p.vitals.noise = car.state.fuel > 0 && driver ? (car.state.speed ? 20 : 9) : 0;
       }
     }
@@ -533,7 +577,7 @@ export function createSession() {
       car: car.state,
       monster: {
         pos: monster.pos, yaw: monster.yaw, speed: monster.speed, state: monster.state,
-        time: monster.time, enraged: monster.enraged,
+        time: monster.time, enraged: monster.enraged, stagger: monster.stagger,
       },
       director: director.data,
       players: online().map((p) => ({
@@ -546,6 +590,7 @@ export function createSession() {
         crouching: p.body.crouching,
         look: p.look,
         inventory: p.inventory,
+        swing: p.swing,
         health: p.vitals.health,
         state: p.vitals.state,
         downLeft: p.vitals.downLeft,
@@ -583,6 +628,7 @@ export function createSession() {
       }
       p.color = s.color;
       p.ack = s.ack;
+      p.swing = s.swing;
       p.inventory = s.inventory;
       Object.assign(p.vitals, { health: s.health, state: s.state, downLeft: s.downLeft, safe: s.safe });
       // Своё положение берём у хоста только после переноса (машина, перезапуск).
@@ -601,7 +647,7 @@ export function createSession() {
     return {
       id, color, online: true, remote: true, body: createPlayer(world.spawn),
       look: { yaw: 0, pitch: 0 }, vitals: createVitals(), inventory: { slots: [], held: null },
-      drive: { throttle: 0, steer: 0 }, epoch: 0, ack: 0,
+      drive: { throttle: 0, steer: 0 }, epoch: 0, ack: 0, swing: 0, attackWait: 0,
     };
   }
 
@@ -639,6 +685,7 @@ export function createSession() {
   }
 
   return {
+    weaponReady,
     world, home, car, monster, director, items, players,
     addPlayer, removePlayer, prompt, act, giveTarget, step, stepLocal, setRemote,
     snapshot, mirror, predict, drain, restart, clear, online, emit,

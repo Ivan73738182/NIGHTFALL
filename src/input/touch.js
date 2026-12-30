@@ -92,6 +92,8 @@ export function createTouchControls(root) {
   bindLook($('#look-zone'));
   let onUse = null;
   let onLight = null;
+  let onAttack = null;
+  $('#btn-attack').addEventListener('pointerdown', () => onAttack?.());
   $('#btn-use').addEventListener('pointerdown', () => onUse?.());
   $('#btn-light').addEventListener('pointerdown', () => onLight?.());
   for (const name of ['run', 'crouch', 'jump']) {
@@ -157,6 +159,9 @@ export function createTouchControls(root) {
     stand() {
       held.crouch = false;
       $('#btn-crouch').classList.remove('pressed');
+    },
+    onAttack(handler) {
+      onAttack = handler;
     },
     onLight(handler) {
       onLight = handler;

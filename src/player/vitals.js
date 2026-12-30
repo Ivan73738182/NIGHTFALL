@@ -38,6 +38,15 @@ export function revive(v) {
   return true;
 }
 
+/** Разовое усилие (удар). false — сил не хватает, ничего не тратится. */
+export function exert(v, cost) {
+  if (v.stamina < cost) return false;
+  v.stamina -= cost;
+  v.rest = VITALS.staminaDelay;
+  if (v.stamina === 0) v.exhausted = true;
+  return true;
+}
+
 /** Короткий громкий звук: дверь, прыжок. */
 export function makeNoise(v, radius, seconds = 1) {
   v.noisePeak = Math.max(v.noiseHold > 0 ? v.noisePeak : 0, radius);

@@ -53,11 +53,12 @@ export function createDesktopControls(controls, surface, actions) {
     controls.hold('run', false);
   }
 
-  /** Кнопка мыши при захваченном курсоре: левая — действие, правая — фонарик. */
+  /** Кнопка мыши при захваченном курсоре: левая — удар или действие, правая — фонарик. */
   function button(which) {
     if (!actions.playing()) return;
     if (which === 0) {
-      actions.use();
+      // С оружием в руке левая кнопка бьёт, действие остаётся на E.
+      if (!actions.attack()) actions.use();
       actions.next();
     } else if (which === 2) actions.light();
   }

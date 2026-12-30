@@ -66,6 +66,20 @@ export function createItemModel(kind, material) {
       add('grip', material(colors.brass), x, 0.06, 0, 0.9, 0.55, 0.9);
       add('grip', material(colors.steel), x, 0.125, 0, 0.35, 0.1, 0.35);
     }
+  } else if (kind === 'club') {
+    add('grip', material(colors.plank), 0, 0.045, 0.06, 0.8, 1.1, 0.8).rotation.x = Math.PI / 2;
+    add('log', material(colors.bark), 0, 0.045, -0.13, 0.62, 0.55, 0.62).rotation.x = Math.PI / 2;
+    add('grip', material(colors.rag), 0, 0.045, 0.1, 0.95, 0.35, 0.95).rotation.x = Math.PI / 2;
+  } else if (kind === 'pipe') {
+    add('grip', material(colors.iron), 0, 0.035, -0.04, 0.7, 2.4, 0.7).rotation.x = Math.PI / 2;
+    add('grip', material(colors.steel), 0, 0.035, -0.27, 0.95, 0.3, 0.95).rotation.x = Math.PI / 2;
+    add('grip', material(colors.rubber), 0, 0.035, 0.14, 0.85, 0.5, 0.85).rotation.x = Math.PI / 2;
+  } else if (kind === 'axe') {
+    add('grip', material(colors.plank), 0, 0.035, -0.03, 0.7, 2.3, 0.7).rotation.x = Math.PI / 2;
+    add('box', material(colors.steel), 0, 0.035, -0.22, 0.05, 0.04, 0.06);
+    add('box', material(colors.iron), 0.055, 0.035, -0.22, 0.07, 0.025, 0.085);
+    add('box', material(colors.white), 0.095, 0.035, -0.22, 0.012, 0.022, 0.1);
+    add('box', material(colors.case), 0, 0.035, 0.15, 0.05, 0.05, 0.03);
   } else {
     // Фонарик лежит и смотрит в -z.
     add('grip', material(colors.rubber), 0, 0.05, 0).rotation.x = Math.PI / 2;

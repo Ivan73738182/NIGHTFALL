@@ -27,7 +27,7 @@ export function createRemotes(scene) {
   function view(id, color) {
     let v = views.get(id);
     if (!v) {
-      v = { avatar: createAvatar(scene, color) };
+      v = { avatar: createAvatar(scene, color), swing: null };
       views.set(id, v);
     }
     return v;
@@ -70,6 +70,8 @@ export function createRemotes(scene) {
         v.avatar.root.position.set(pos.x, pos.y, pos.z);
         v.avatar.root.rotation.y = yaw;
         v.avatar.hold(downed ? null : held?.kind ?? null);
+        if (v.swing !== null && p.swing !== v.swing) v.avatar.swing();
+        v.swing = p.swing;
         v.avatar.update({
           speed: seat >= 0 ? 0 : speed,
           crouching: p.body.crouching,

@@ -76,7 +76,11 @@ export function createMonsterModel(scene) {
     /** Состояние мозга → клип. Темп шага подстраиваем под реальную скорость. */
     update(monster, pos, dt) {
       root.position.set(pos.x, pos.y, pos.z);
+      root.rotation.order = 'YXZ';
       root.rotation.y = monster.yaw;
+      // Получил по себе: коротко отшатывается. Вреда это не наносит.
+      const recoil = monster.stagger > 0 ? Math.min(1, monster.stagger * 2.5) : 0;
+      root.rotation.x = -0.2 * recoil;
       if (!mixer) return;
       root.visible = monster.state !== 'away';
       if (!root.visible) return;
@@ -91,7 +95,7 @@ export function createMonsterModel(scene) {
         attackTime = monster.time;
       } else attackTime = 0;
       current.timeScale = CLIP_SPEED[name] ? monster.speed / CLIP_SPEED[name] : 1;
-      mixer.update(dt);
+      mixer.update(recoil ? dt * 0.25 : dt);
     },
   };
 }

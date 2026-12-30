@@ -4,6 +4,7 @@
 import { isFree } from '../player/collision.js';
 import { revive } from '../player/vitals.js';
 import { lineOfSight } from '../monster/senses.js';
+import { weaponOf } from './weapons.js';
 import { addItem, canAdd, createInventory, indexOfKind, removeItem, selectSlot, takeOne } from './inventory.js';
 
 export const PICK_REACH = 1.9;
@@ -12,9 +13,13 @@ export const HAND_REACH = 2;
 export function createItemWorld() {
   // stash — что лежит в мебели и ящиках, searched — что уже обыскано.
   const state = { nextId: 1, dropped: [], stash: {}, searched: {} };
-  const create = (kind) => ({
-    id: state.nextId++, kind, ...(kind === 'torch' ? { charge: 100, on: false } : {}),
-  });
+  const make = (id, kind) => {
+    const item = { id, kind, ...(kind === 'torch' ? { charge: 100, on: false } : {}) };
+    const weapon = weaponOf(item);
+    if (weapon) item.dur = weapon.dur;
+    return item;
+  };
+  const create = (kind) => make(state.nextId++, kind);
 
   /** С чем начинает каждый игрок: фонарик (в руке) и аптечка. */
   function loadout() {
@@ -100,7 +105,7 @@ export function createItemWorld() {
       state.searched[id] = 1;
       return { empty: true };
     }
-    const item = { id: state.nextId, kind: list[0] };
+    const item = make(state.nextId, list[0]);
     if (!canAdd(inv, item)) return { full: true };
     state.nextId += 1;
     addItem(inv, item);

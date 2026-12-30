@@ -296,6 +296,24 @@ export function createAmbience() {
       burst({ at: 0.6, length: 2.8, volume: indoors ? 0.5 : 0.9, frequency: cutoff });
       burst({ at: 1.3, length: 2.2, volume: 0.4, frequency: cutoff / 2 });
     },
+    /** Взмах, а если попал — удар по телу или по дереву. */
+    swing(hit, spot, listener, own) {
+      if (!ctx || ctx.state !== 'running') return;
+      const distance = Math.hypot(spot.x - listener.x, spot.y - listener.y, spot.z - listener.z);
+      const near = own ? 1 : Math.min(1, 4 / (distance + 2));
+      // Свой взмах уже прозвучал по нажатию.
+      if (!own) burst({ length: 0.18, volume: 0.25 * near, frequency: 1400, type: 'bandpass' });
+      if (hit === 'wall') thump(0.12, 0.6 * near, 160);
+      if (hit === 'monster') {
+        thump(0.12, 0.8 * near, 80);
+        tone({ type: 'sawtooth', from: 190, to: 70, at: 0.2, length: 0.5, volume: 0.3 * near, filter: 500 });
+      }
+    },
+    /** Свист своего оружия — сразу, не дожидаясь хоста. */
+    whoosh() {
+      if (!ctx || ctx.state !== 'running') return;
+      burst({ length: 0.18, volume: 0.3, frequency: 1400, type: 'bandpass' });
+    },
     /** Три удара молотком. */
     craft() {
       if (!ctx || ctx.state !== 'running') return;

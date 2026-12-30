@@ -45,6 +45,10 @@ export const MONSTER = {
   recoverTime: 2.5,
   spawnGrace: 6,
 
+  // Удар игрока: не ранит, только сбивает с шага, и не чаще чем раз в staggerPause.
+  staggerTime: 0.8,
+  staggerPause: 8,
+
   // Дом без света
   lureTime: 9,      // сидят в тёмном доме тихо — столько секунд, и он идёт внутрь
   raidSpeed: 2.6,

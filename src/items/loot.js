@@ -14,11 +14,11 @@ export const REACH = 1.1; // метров от стенки шкафа
 
 /** Что где лежит: вес — как часто. */
 const TABLES = {
-  home: { cloth: 30, battery: 18, planks: 14, plastic: 10, wood: 8, medkit: 5, parts: 5 },
+  home: { cloth: 30, battery: 18, planks: 14, plastic: 10, wood: 8, medkit: 5, parts: 5, club: 3 },
   trade: { plastic: 28, battery: 22, cloth: 18, metal: 8, medkit: 8, parts: 6 },
-  repair: { metal: 32, parts: 24, planks: 12, battery: 10, fuel: 5, plastic: 8 },
-  industry: { metal: 30, plastic: 24, parts: 16, cloth: 12, battery: 10, medkit: 3 },
-  farm: { planks: 30, wood: 20, cloth: 18, metal: 14, fuel: 3 },
+  repair: { metal: 32, parts: 24, planks: 12, battery: 10, fuel: 5, plastic: 8, pipe: 8, axe: 3 },
+  industry: { metal: 30, plastic: 24, parts: 16, cloth: 12, battery: 10, medkit: 3, pipe: 7 },
+  farm: { planks: 30, wood: 20, cloth: 18, metal: 14, fuel: 3, axe: 6, club: 5 },
   wreck: { parts: 30, battery: 22, cloth: 18, plastic: 14, fuel: 6, medkit: 4 },
   barrel: { metal: 30, plastic: 16, fuel: 8 },
   camp: { battery: 25, cloth: 25, medkit: 18, branch: 10, plastic: 10 },

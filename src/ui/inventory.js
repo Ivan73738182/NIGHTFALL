@@ -1,6 +1,7 @@
 // Быстрые слоты внизу экрана и окно рюкзака. Только отображает и сообщает о нажатиях.
 import { have, RECIPES } from '../craft/recipes.js';
 import { amount, ITEMS, label, QUICK, SIZE } from '../items/inventory.js';
+import { weaponOf, wear } from '../items/weapons.js';
 
 const svg = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 const ICONS = {
@@ -15,11 +16,14 @@ const ICONS = {
   cloth: svg('M5 4h12l2 4-2 12H5l2-12zM7 8h12'),
   parts: svg('M12 8a4 4 0 100 8 4 4 0 000-8zM12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2'),
   battery: svg('M7 6h10v15H7zM10 3h4v3M12 10v6M9 13h6'),
+  club: svg('M5 19l5-5M10 14l6-9a3 3 0 014 4l-9 6zM4 17l3 3'),
+  pipe: svg('M5 20L17 8M17 8V4h4M7 21l-4-4'),
+  axe: svg('M6 21L16 7M12 4c4 0 7 2 8 6-3 2-6 2-8 0z'),
   bag: svg('M6 8h12l1 12H5zM9 8a3 3 0 016 0M8 13h8'),
 };
 
 function paint(button, item, selected) {
-  const key = `${item?.kind ?? ''}:${item ? amount(item) : 0}:${item ? Math.ceil(item.charge ?? 0) : ''}:${selected}`;
+  const key = `${item?.kind ?? ''}:${item ? amount(item) : 0}:${item ? Math.ceil(item.charge ?? item.dur ?? 0) : ''}:${selected}`;
   if (button.dataset.key === key) return;
   button.dataset.key = key;
   button.className = `slot ${item?.kind ?? ''}${selected ? ' selected' : ''}`;
@@ -31,10 +35,12 @@ function paint(button, item, selected) {
     count.textContent = amount(item);
     button.append(count);
   }
-  if (item?.kind === 'torch') {
+  // Полоска снизу: заряд фонарика или прочность оружия.
+  const left = item?.kind === 'torch' ? item.charge / 100 : weaponOf(item) ? wear(item) : null;
+  if (left !== null) {
     const bar = document.createElement('span');
     bar.className = 'charge';
-    bar.style.transform = `scaleX(${item.charge / 100})`;
+    bar.style.transform = `scaleX(${left})`;
     button.append(bar);
   }
 }

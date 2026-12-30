@@ -21,7 +21,7 @@ export function createMonster(world, seed = 5) {
   const inWay = (a, b) => world.between?.(a, b) ?? world.boxes;
   const indoor = createIndoor();
   const rnd = createRandom(seed);
-  const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'patrol', time: 0, enraged: false };
+  const m = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, state: 'patrol', time: 0, enraged: false, stagger: 0 };
 
   // Без часов и без условий (в тестах) монстр всегда активен.
   const isActive = () => {
@@ -70,6 +70,7 @@ export function createMonster(world, seed = 5) {
   let rest = 0;       // передышка между вылазками
   let banging = 0;
   let outside = 0;
+  let braceLeft = 0;  // пока не прошло, новый удар не сбивает
 
   function setState(state) {
     m.state = state;
@@ -88,6 +89,7 @@ export function createMonster(world, seed = 5) {
     m.yaw = 0;
     m.speed = 0;
     m.enraged = false;
+    m.stagger = braceLeft = 0;
     notice = unseen = provoke = recover = watched = bored = 0;
     lure = rest = banging = outside = silent = sniff = 0;
     level = 1;
@@ -111,6 +113,32 @@ export function createMonster(world, seed = 5) {
   /** Звук в точке: дверь, шум вещей. Дойдёт ли — решают расстояние и стены. */
   m.hear = (point, radius = MONSTER.doorHear) => {
     if (m.state !== 'away' && hears(m.pos, point, radius, inWay(m.pos, point))) sound = { x: point.x, y: point.y, z: point.z };
+  };
+
+  /**
+   * Его ударили из точки from. Здоровья у него нет: он может только замереть на миг,
+   * зато теперь знает, где обидчик. Возвращает 'stagger' | 'shrug' | null.
+   */
+  m.strike = (from) => {
+    if (m.state === 'away') return null;
+    const point = { x: from.x, y: from.y ?? 0, z: from.z };
+    if (m.state === 'raid') {
+      lastKnown = point;
+      silent = 0;
+    } else if (m.state === 'return') {
+      // Утром уходящего лучше не трогать.
+      m.enraged = true;
+      remember(point);
+      hunt();
+    } else if (m.state !== 'attack' && m.state !== 'leave') {
+      remember(point);
+      if (!inSafeZone(point.x, point.z)) hunt();
+      else sound = point;
+    }
+    if (braceLeft > 0) return 'shrug';
+    braceLeft = MONSTER.staggerPause;
+    m.stagger = MONSTER.staggerTime;
+    return 'stagger';
   };
 
   function randomPoint(cx, cz, radius) {
@@ -471,8 +499,13 @@ export function createMonster(world, seed = 5) {
     m.focus = target.id ?? null;
     prey = inWorld(target.pos) ? target.pos : null;
     let event = null;
-    m.time += dt;
     m.speed = 0;
+    braceLeft = Math.max(0, braceLeft - dt);
+    if (m.stagger > 0) {
+      m.stagger = Math.max(0, m.stagger - dt);
+      return null;
+    }
+    m.time += dt;
 
     if (m.state === 'away') {
       sound = null;

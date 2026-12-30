@@ -13,10 +13,12 @@ const GRIP = {
   torch: [0.14, -0.31], medkit: [0.11, -0.43], wood: [0.14, -0.33], fuel: [0.11, -0.54],
   branch: [0.14, -0.33], planks: [0.14, -0.34], metal: [0.13, -0.34], plastic: [0.13, -0.4],
   cloth: [0.13, -0.36], parts: [0.13, -0.35], battery: [0.13, -0.33],
+  club: [0.16, -0.33], pipe: [0.18, -0.33], axe: [0.18, -0.33],
 };
 const HELD_SCALE = {
   torch: 1.6, medkit: 1.15, wood: 1.15, fuel: 1.05,
   branch: 1.1, planks: 1, metal: 1.2, plastic: 1.3, cloth: 1.15, parts: 1.25, battery: 1.5,
+  club: 1.35, pipe: 1.3, axe: 1.3,
 }; // чуть крупнее, чтобы было видно
 const HIP = -0.04; // в координатах модели: ступни −0.5, макушка 0.5
 const PIVOTS = {
@@ -118,6 +120,7 @@ export function createAvatar(scene, colorIndex = 0) {
   let held = null;
   let crouch = 0; // 0 стоит, 1 присел
   let lie = 0;
+  let swing = 0; // осталось от взмаха, секунд
 
   return {
     root,
@@ -132,6 +135,9 @@ export function createAvatar(scene, colorIndex = 0) {
       holder.position.set(GRIP[kind][0], GRIP[kind][1], 0.1);
       holder.add(model);
       joints.ArmR.add(holder);
+    },
+    swing() {
+      swing = 0.4;
     },
     setColor(next) {
       if (next === color) return;
@@ -161,8 +167,11 @@ export function createAvatar(scene, colorIndex = 0) {
       upper.rotation.z = -p.lean;
       joints.Head.rotation.z = -p.head;
       joints.ArmL.rotation.z = p.armL;
-      joints.ArmR.rotation.z = p.armR;
-      holder.rotation.z = -p.armR; // предмет держится ровно
+      // Взмах: рука взлетает вверх и рубит вперёд.
+      swing = Math.max(0, swing - dt);
+      const k2 = swing / 0.4;
+      joints.ArmR.rotation.z = swing ? 0.35 + 2.1 * k2 * k2 : p.armR;
+      holder.rotation.z = swing ? 0 : -p.armR; // предмет держится ровно
       joints.LegL.rotation.z = p.legL;
       joints.LegR.rotation.z = p.legR;
     },

@@ -17,6 +17,10 @@ export const ITEMS = {
   cloth: { name: 'Ткань', stack: 5 },
   parts: { name: 'Запчасти', stack: 5 },
   battery: { name: 'Батарейки', stack: 4 },
+  // Оружие не складывается: у каждого своя прочность (items/weapons.js).
+  club: { name: 'Дубина' },
+  pipe: { name: 'Труба' },
+  axe: { name: 'Топор' },
 };
 
 /** Сколько штук в ячейке. */
