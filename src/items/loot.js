@@ -2,7 +2,8 @@
 // Места выводятся из плана мира, а содержимое — из случайного числа новой игры.
 import { lineOfSight } from '../monster/senses.js';
 import { BUILDINGS } from '../world/plan/buildings.js';
-import { DECOR, toWorld } from '../world/plan/decor.js';
+import { DECOR, decorBoxes, toWorld } from '../world/plan/decor.js';
+import { trunksIn } from '../world/flora/plan.js';
 import { waterAt } from '../world/plan/geography.js';
 import { createRandom } from '../world/plan/random.js';
 import { ROAD_PATHS, roadAt } from '../world/plan/roads.js';
@@ -102,10 +103,14 @@ const TOPS = BUILDINGS.flatMap((b) => b.furniture.filter((f) => f.tag === 'table
   x: (f.coll.min.x + f.coll.max.x) / 2, y: f.coll.max.y, z: (f.coll.min.z + f.coll.max.z) / 2, table: BY_BUILDING[b.type],
 })));
 
+/** Не внутри ствола, палатки или другого предмета. */
+const clear = (x, z) => !trunksIn(x - 0.15, z - 0.15, x + 0.15, z + 0.15).length
+  && !decorBoxes(x - 0.15, z - 0.15, x + 0.15, z + 0.15).length;
+
 /** Места под ветки: у троп, у лагеря и у поляны. */
 function twigSpots(rnd) {
   const spots = [];
-  const free = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > 40 && roadAt(x, z).edge > 1 && waterAt(x, z).distance > 1.5 && siteAt(x, z).distance > 1;
+  const free = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > 40 && roadAt(x, z).edge > 1 && waterAt(x, z).distance > 1.5 && siteAt(x, z).distance > 1 && clear(x, z);
   for (const road of ROAD_PATHS) {
     for (let i = 3; i < road.samples.length - 3; i += 9) {
       const s = road.samples[i];
@@ -118,7 +123,7 @@ function twigSpots(rnd) {
     for (let i = 0; i < 3; i++) {
       const x = spot.x + rnd(-spot.hw, spot.hw);
       const z = spot.z + rnd(-1, 1) + (i % 2 ? spot.hd - 1 : 1 - spot.hd);
-      spots.push({ x, y: groundHeight(x, z), z });
+      if (clear(x, z)) spots.push({ x, y: groundHeight(x, z), z });
     }
   }
   return spots;

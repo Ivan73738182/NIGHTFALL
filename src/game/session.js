@@ -28,6 +28,7 @@ export function createSession() {
   world.wards = home.wards;
   world.hour = () => home.data.time;
   world.lamps = home.powered;
+  world.dark = () => !home.powered(); // без электричества дом не убежище
   const director = createDirector();
   const car = createCar(world);
   world.carBody = car.bodyPoints;
@@ -408,6 +409,11 @@ export function createSession() {
     const action = monster.update(targets, dt);
     if (action === 'enraged') say('Не надо было идти за ним…');
     if (action === 'appeared') emit('appeared');
+    if (action?.type === 'bang') {
+      const d = action.def;
+      const at = d.axis === 'x' ? { x: d.at, y: d.y + 1.2, z: d.fixed } : { x: d.fixed, y: d.y + 1.2, z: d.at };
+      emit('scare', { kind: 'knock', at });
+    }
 
     const ctx = directorContext();
     if (ctx) {
@@ -440,6 +446,11 @@ export function createSession() {
     outbox = [];
     return out;
   }
+
+  /** Выломал дверь в тёмном доме. */
+  world.openDoor = (id) => {
+    if (world.doors.set(id, true, actors())) emit('door', { open: true });
+  };
 
   /** Монстр распахивает двери заброшенных домов: от него там не запереться. */
   function breakDoors() {

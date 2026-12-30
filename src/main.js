@@ -196,13 +196,13 @@ const statusBar = document.querySelector('#status');
 const toast = document.querySelector('#toast');
 let toastTime = 0;
 const MESSAGES = {
-  outage: 'Молния! Электричество отключилось на 5 минут',
+  outage: 'Молния! Электричество на 5 минут отключено. Без света оно может войти',
   restored: 'Электричество вернулось',
   morning: 'Наступило утро. Ты дожил',
   panelsOn: 'Солнечные панели включены',
   panelsFailed: 'Включение панелей прервано',
   lowBattery: 'Аккумулятор почти сел',
-  batteryEmpty: 'Аккумулятор пуст: лампы погасли',
+  batteryEmpty: 'Аккумулятор пуст. Без света оно может войти в дом',
   fireOut: 'Камин погас — защиты больше нет',
   enraged: 'Не надо было идти за ним…',
   prints: 'Возле дома чьи-то следы…',

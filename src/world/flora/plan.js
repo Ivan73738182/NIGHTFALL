@@ -1,5 +1,6 @@
 // Где что растёт. Мир разбит на клетки; содержимое клетки выводится из её номера,
 // поэтому лес одинаков на всех телефонах и его не нужно хранить в сохранении.
+import { decorBoxes } from '../plan/decor.js';
 import { box } from '../../player/collision.js';
 import { BUSHES, GRASS, LOGS, ROCKS, TREES, TWIGS } from '../plan/forest.js';
 import { FORDS, noise, waterAt, zoneAt } from '../plan/geography.js';
@@ -152,6 +153,9 @@ export function cellSolids(i, j) {
       }
     }
   }
+  // Камни и деревья не растут сквозь столбы, машины и прочие предметы.
+  list = list.filter((o) => !o.box || !decorBoxes(o.box.min.x, o.box.min.z, o.box.max.x, o.box.max.z)
+    .some((d) => d.min.y < o.box.max.y && d.max.y > o.box.min.y));
   solids.set(key, list);
   return list;
 }

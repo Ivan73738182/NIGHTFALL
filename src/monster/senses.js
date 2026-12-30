@@ -48,11 +48,12 @@ export const hears = (listener, source, radius, boxes) => {
 /**
  * target: { pos, vel, crouching, noise?, light?, downed? }, lamps — горит ли свет в доме.
  * indoors: игрок в доме — увидеть можно только через окно или открытую дверь.
+ * inside: монстр сам в тёмном доме, окна ему не нужны.
  */
-export function sense(monster, target, boxes, lamps = false) {
+export function sense(monster, target, boxes, lamps = false, inside = false) {
   const result = { seen: false, heard: false, indoors: false, distance: Infinity };
   if (target.downed) return result; // лежачего монстр оставляет
-  result.indoors = inSafeZone(target.pos.x, target.pos.z);
+  result.indoors = !inside && inSafeZone(target.pos.x, target.pos.z);
   const dx = target.pos.x - monster.pos.x;
   const dz = target.pos.z - monster.pos.z;
   const distance = Math.hypot(dx, dz);

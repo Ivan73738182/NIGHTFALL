@@ -547,6 +547,17 @@ for (const road of ROAD_PATHS) {
 // ——— Коллизии: раскладываем по клеткам и берём только соседние ———
 
 const GRID = 16;
+// Камень или отбойник, попавший внутрь машины, убираем. Место в списке остаётся:
+// по номерам в нём названы тайники в сохранениях.
+const overlap = (a, b) => ['x', 'y', 'z'].every((k) => a.min[k] < b.max[k] - 0.1 && a.max[k] > b.min[k] + 0.1);
+for (const o of DECOR) {
+  if (o.kind !== 'stone' && o.kind !== 'guard') continue;
+  if (DECOR.some((w) => w.kind === 'wreck' && w.boxes.some((a) => o.boxes.some((b) => overlap(a, b))))) {
+    o.parts = [];
+    o.boxes = [];
+  }
+}
+
 const cells = new Map();
 const keyOf = (i, j) => (i + 512) * 4096 + (j + 512);
 for (const o of DECOR) {
