@@ -19,20 +19,23 @@ const ICONS = {
   club: svg('M5 19l5-5M10 14l6-9a3 3 0 014 4l-9 6zM4 17l3 3'),
   pipe: svg('M5 20L17 8M17 8V4h4M7 21l-4-4'),
   axe: svg('M6 21L16 7M12 4c4 0 7 2 8 6-3 2-6 2-8 0z'),
+  pistol: svg('M3 7h18v4h-8l-1 3h-2l-2 6H4l2-9H3zM12 11v3'),
+  ammo: svg('M7 21V9a2 4 0 014 0v12zM13 21V9a2 4 0 014 0v12zM7 17h4M13 17h4'),
   bag: svg('M6 8h12l1 12H5zM9 8a3 3 0 016 0M8 13h8'),
 };
 
 function paint(button, item, selected) {
-  const key = `${item?.kind ?? ''}:${item ? amount(item) : 0}:${item ? Math.ceil(item.charge ?? item.dur ?? 0) : ''}:${selected}`;
+  const key = `${item?.kind ?? ''}:${item ? amount(item) : 0}:${item ? Math.ceil(item.charge ?? item.dur ?? item.ammo ?? 0) : ''}:${selected}`;
   if (button.dataset.key === key) return;
   button.dataset.key = key;
   button.className = `slot ${item?.kind ?? ''}${selected ? ' selected' : ''}`;
   button.innerHTML = item ? ICONS[item.kind] : '';
   button.setAttribute('aria-label', item ? label(item) : 'Пустой слот');
-  if (item && amount(item) > 1) {
+  const loaded = item?.kind === 'pistol';
+  if (item && (loaded || amount(item) > 1)) {
     const count = document.createElement('span');
     count.className = 'count';
-    count.textContent = amount(item);
+    count.textContent = loaded ? item.ammo : amount(item);
     button.append(count);
   }
   // Полоска снизу: заряд фонарика или прочность оружия.

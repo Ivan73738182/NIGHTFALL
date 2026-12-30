@@ -14,11 +14,12 @@ const GRIP = {
   branch: [0.14, -0.33], planks: [0.14, -0.34], metal: [0.13, -0.34], plastic: [0.13, -0.4],
   cloth: [0.13, -0.36], parts: [0.13, -0.35], battery: [0.13, -0.33],
   club: [0.16, -0.33], pipe: [0.18, -0.33], axe: [0.18, -0.33],
+  pistol: [0.13, -0.31], ammo: [0.13, -0.34],
 };
 const HELD_SCALE = {
   torch: 1.6, medkit: 1.15, wood: 1.15, fuel: 1.05,
   branch: 1.1, planks: 1, metal: 1.2, plastic: 1.3, cloth: 1.15, parts: 1.25, battery: 1.5,
-  club: 1.35, pipe: 1.3, axe: 1.3,
+  club: 1.35, pipe: 1.3, axe: 1.3, pistol: 1.4, ammo: 1.3,
 }; // чуть крупнее, чтобы было видно
 const HIP = -0.04; // в координатах модели: ступни −0.5, макушка 0.5
 const PIVOTS = {
@@ -121,6 +122,12 @@ export function createAvatar(scene, colorIndex = 0) {
   let crouch = 0; // 0 стоит, 1 присел
   let lie = 0;
   let swing = 0; // осталось от взмаха, секунд
+  const flash = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.06),
+    new THREE.MeshBasicMaterial({ color: 0xffd27a }),
+  );
+  flash.position.set(0, 0.09, -0.2); // у ствола, в координатах модели предмета
+  flash.visible = false;
 
   return {
     root,
@@ -132,6 +139,7 @@ export function createAvatar(scene, colorIndex = 0) {
       const model = createItemModel(kind, worldMaterial);
       model.rotation.y = -Math.PI / 2; // носом вперёд
       model.scale.setScalar(HELD_SCALE[kind] / HEIGHT);
+      if (kind === 'pistol') model.add(flash);
       holder.position.set(GRIP[kind][0], GRIP[kind][1], 0.1);
       holder.add(model);
       joints.ArmR.add(holder);
@@ -170,8 +178,13 @@ export function createAvatar(scene, colorIndex = 0) {
       // Взмах: рука взлетает вверх и рубит вперёд.
       swing = Math.max(0, swing - dt);
       const k2 = swing / 0.4;
-      joints.ArmR.rotation.z = swing ? 0.35 + 2.1 * k2 * k2 : p.armR;
-      holder.rotation.z = swing ? 0 : -p.armR; // предмет держится ровно
+      const gun = held === 'pistol' && !state.downed;
+      // Пистолет вытянут вперёд и подпрыгивает от выстрела, остальным замахиваются.
+      flash.visible = gun && swing > 0.32;
+      if (gun) joints.ArmR.rotation.z = 1.35 + 0.45 * k2 * k2;
+      else joints.ArmR.rotation.z = swing ? 0.35 + 2.1 * k2 * k2 : p.armR;
+      // предмет держится ровно
+      holder.rotation.z = gun ? -joints.ArmR.rotation.z + 0.35 * k2 : swing ? 0 : -p.armR;
       joints.LegL.rotation.z = p.legL;
       joints.LegR.rotation.z = p.legR;
     },

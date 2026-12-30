@@ -21,6 +21,8 @@ export const ITEMS = {
   club: { name: 'Дубина' },
   pipe: { name: 'Труба' },
   axe: { name: 'Топор' },
+  pistol: { name: 'Пистолет' },
+  ammo: { name: 'Патроны', stack: 12 },
 };
 
 /** Сколько штук в ячейке. */

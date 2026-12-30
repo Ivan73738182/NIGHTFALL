@@ -13,7 +13,7 @@ export const VITALS = {
   staminaReturn: 20,  // после полного истощения бежать можно с этого уровня
 };
 
-export const NOISE = { quiet: 0, walk: 6, run: 14, jump: 10, door: 10 };
+export const NOISE = { quiet: 0, walk: 6, run: 14, jump: 10, door: 10, shot: 45 };
 
 export const createVitals = () => ({
   health: VITALS.maxHealth, state: 'alive', downLeft: 0, safe: 0,

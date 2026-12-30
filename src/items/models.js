@@ -66,6 +66,16 @@ export function createItemModel(kind, material) {
       add('grip', material(colors.brass), x, 0.06, 0, 0.9, 0.55, 0.9);
       add('grip', material(colors.steel), x, 0.125, 0, 0.35, 0.1, 0.35);
     }
+  } else if (kind === 'pistol') {
+    add('box', material(colors.steel), 0, 0.09, -0.045, 0.042, 0.052, 0.2);
+    add('box', material(colors.iron), 0, 0.12, -0.045, 0.03, 0.008, 0.19);
+    add('box', material(colors.rubber), 0, 0.035, 0.035, 0.038, 0.105, 0.055).rotation.x = -0.25;
+    add('box', material(colors.steel), 0, 0.043, -0.02, 0.012, 0.008, 0.06);
+    add('box', material(colors.rubber), 0, 0.09, -0.148, 0.022, 0.022, 0.008);
+  } else if (kind === 'ammo') {
+    add('box', material(colors.jerry), 0, 0.035, 0.02, 0.16, 0.07, 0.09);
+    add('box', material(colors.cut), 0, 0.074, 0.02, 0.165, 0.008, 0.095);
+    for (const x of [-0.045, 0, 0.045]) add('grip', material(colors.brass), x, 0.022, -0.055, 0.45, 0.22, 0.45);
   } else if (kind === 'club') {
     add('grip', material(colors.plank), 0, 0.045, 0.06, 0.8, 1.1, 0.8).rotation.x = Math.PI / 2;
     add('log', material(colors.bark), 0, 0.045, -0.13, 0.62, 0.55, 0.62).rotation.x = Math.PI / 2;

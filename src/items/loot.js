@@ -15,13 +15,13 @@ export const REACH = 1.1; // метров от стенки шкафа
 /** Что где лежит: вес — как часто. */
 const TABLES = {
   home: { cloth: 30, battery: 18, planks: 14, plastic: 10, wood: 8, medkit: 5, parts: 5, club: 3 },
-  trade: { plastic: 28, battery: 22, cloth: 18, metal: 8, medkit: 8, parts: 6 },
-  repair: { metal: 32, parts: 24, planks: 12, battery: 10, fuel: 5, plastic: 8, pipe: 8, axe: 3 },
-  industry: { metal: 30, plastic: 24, parts: 16, cloth: 12, battery: 10, medkit: 3, pipe: 7 },
+  trade: { plastic: 28, battery: 22, cloth: 18, metal: 8, medkit: 8, parts: 6, ammo: 5 },
+  repair: { metal: 32, parts: 24, planks: 12, battery: 10, fuel: 5, plastic: 8, pipe: 8, axe: 3, ammo: 4 },
+  industry: { metal: 30, plastic: 24, parts: 16, cloth: 12, battery: 10, medkit: 3, pipe: 7, ammo: 6 },
   farm: { planks: 30, wood: 20, cloth: 18, metal: 14, fuel: 3, axe: 6, club: 5 },
-  wreck: { parts: 30, battery: 22, cloth: 18, plastic: 14, fuel: 6, medkit: 4 },
+  wreck: { parts: 30, battery: 22, cloth: 18, plastic: 14, fuel: 6, medkit: 4, ammo: 7 },
   barrel: { metal: 30, plastic: 16, fuel: 8 },
-  camp: { battery: 25, cloth: 25, medkit: 18, branch: 10, plastic: 10 },
+  camp: { battery: 25, cloth: 25, medkit: 18, branch: 10, plastic: 10, ammo: 12 },
 };
 
 const BY_BUILDING = {
@@ -155,4 +155,14 @@ export function scatterLoot(items, seed) {
       if (rnd() < 0.7) lay('wood', { x, y: groundHeight(x, z), z }, 1);
     }
   }
+  hideGun(stash, rnd);
+}
+
+/** Один пистолет на мир и немного патронов к нему — в доме лесника. */
+function hideGun(stash, rnd) {
+  const ranger = BUILDINGS.find((b) => b.type === 'ranger');
+  const places = CONTAINERS.filter((c) => c.id.startsWith(`${ranger.id}:`));
+  const at = Math.floor(rnd(0, places.length));
+  (stash[places[at].id] ??= []).unshift('pistol');
+  (stash[places[(at + 1) % places.length].id] ??= []).unshift('ammo');
 }

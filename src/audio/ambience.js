@@ -314,6 +314,30 @@ export function createAmbience() {
       if (!ctx || ctx.state !== 'running') return;
       burst({ length: 0.18, volume: 0.3, frequency: 1400, type: 'bandpass' });
     },
+    /** Выстрел: хлопок и эхо по лесу. */
+    shot(hit, spot, listener, own) {
+      if (!ctx || ctx.state !== 'running') return;
+      scape.duck();
+      const distance = Math.hypot(spot.x - listener.x, spot.y - listener.y, spot.z - listener.z);
+      const near = own ? 1 : Math.max(0.1, Math.min(1, 8 / (distance + 4)));
+      burst({ length: 0.22, volume: 0.9 * near, frequency: own ? 3200 : 1200 });
+      tone({ from: 160, to: 40, length: 0.18, volume: 0.7 * near });
+      burst({ at: 0.25, length: 0.9, volume: 0.16 * near, frequency: 600 });
+      if (hit === 'monster') tone({ type: 'sawtooth', from: 190, to: 70, at: 0.2, length: 0.5, volume: 0.3 * near, filter: 500 });
+    },
+    /** Магазин вышел, вошёл, затвор. */
+    reload(spot, listener, own) {
+      if (!ctx || ctx.state !== 'running') return;
+      const near = own ? 1 : Math.min(1, 3 / (Math.hypot(spot.x - listener.x, spot.z - listener.z) + 1));
+      for (const [at, frequency] of [[0.15, 1500], [0.85, 2200], [1.3, 3000]]) {
+        burst({ at, length: 0.05, volume: 0.45 * near, frequency, type: 'bandpass' });
+      }
+    },
+    /** Щелчок пустого пистолета. */
+    empty() {
+      if (!ctx || ctx.state !== 'running') return;
+      burst({ length: 0.03, volume: 0.35, frequency: 2600, type: 'bandpass' });
+    },
     /** Три удара молотком. */
     craft() {
       if (!ctx || ctx.state !== 'running') return;

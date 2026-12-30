@@ -9,8 +9,8 @@ import { createHome } from '../home/state.js';
 import { heldItem, ITEMS, label, moveItem, removeItem, selectSlot, takeOne, toggleTorch } from '../items/inventory.js';
 import { containerAt, scatterLoot } from '../items/loot.js';
 import { createItemWorld, giveItem, HAND_REACH, reviveAlly } from '../items/world.js';
-import { weaponOf } from '../items/weapons.js';
-import { strikeHit } from './melee.js';
+import { armedWith, GUN, gunOf } from '../items/weapons.js';
+import { shotHit, strikeHit } from './melee.js';
 import { createMonster } from '../monster/brain.js';
 import { createNav, inSafeZone } from '../monster/nav.js';
 import { lineOfSight } from '../monster/senses.js';
@@ -276,12 +276,56 @@ export function createSession() {
     return null;
   }
 
-  /** Можно ли сейчас ударить: в руке оружие, прошла пауза, есть силы. */
+  /** Можно ли сейчас ударить или выстрелить: в руке оружие, прошла пауза, есть силы. */
   function weaponReady(id) {
     const p = players.get(id);
     if (!p || p.vitals.state !== 'alive' || seatOf(p) >= 0 || p.attackWait > 0) return null;
-    const weapon = weaponOf(heldItem(p.inventory));
+    const weapon = armedWith(heldItem(p.inventory));
     return weapon && p.vitals.stamina >= weapon.stamina ? weapon : null;
+  }
+
+  const spare = (inv) => inv.slots.reduce((n, i) => n + (i?.kind === 'ammo' ? i.n ?? 1 : 0), 0);
+
+  /** Сколько патронов можно сейчас вложить в пистолет из руки (0 — нечего или не надо). */
+  function reloadable(inv) {
+    const item = heldItem(inv);
+    return gunOf(item) ? Math.min(GUN.mag - item.ammo, spare(inv)) : 0;
+  }
+
+  /** Патроны переходят сразу, а стрелять нельзя, пока идёт перезарядка. */
+  function load(inv) {
+    const item = heldItem(inv);
+    let left = reloadable(inv);
+    item.ammo += left;
+    for (let i = 0; i < inv.slots.length && left > 0; i++) {
+      while (left > 0 && inv.slots[i]?.kind === 'ammo') {
+        takeOne(inv, i);
+        left -= 1;
+      }
+    }
+  }
+
+  const chest = (p) => ({ x: p.body.pos.x, y: p.body.pos.y + 1.2, z: p.body.pos.z });
+
+  function reload(p) {
+    if (seatOf(p) >= 0 || p.attackWait > 0 || !reloadable(p.inventory)) return;
+    load(p.inventory);
+    p.attackWait = GUN.reload * (p.remote ? 0.75 : 1);
+    emit('reload', { by: p.id, at: chest(p) });
+  }
+
+  function shoot(p, item) {
+    if (item.ammo <= 0) return;
+    item.ammo -= 1;
+    p.attackWait = GUN.cooldown * (p.remote ? 0.75 : 1);
+    p.swing += 1;
+    const hit = shotHit(p.body, p.look.yaw, p.look.pitch, GUN.range, monster,
+      (a, b) => world.between?.(a, b) ?? world.boxes, world.groundAt);
+    emit('shot', { by: p.id, hit, at: chest(p) });
+    // Выстрел слышно далеко — и монстру тоже.
+    makeNoise(p.vitals, NOISE.shot);
+    if (hit) monster.strike(p.body.pos);
+    else monster.hear({ ...p.body.pos }, NOISE.shot);
   }
 
   function attack(p) {
@@ -289,6 +333,7 @@ export function createSession() {
     if (!weapon) return;
     const inv = p.inventory;
     const item = heldItem(inv);
+    if (gunOf(item)) return shoot(p, item);
     exert(p.vitals, weapon.stamina);
     // Гостю пауза чуть короче: пакеты приходят неровно.
     p.attackWait = weapon.cooldown * (p.remote ? 0.75 : 1);
@@ -306,7 +351,7 @@ export function createSession() {
   }
 
   /**
-   * Действие игрока. { type: 'use', key } | 'torch' | 'select' | 'move' | 'drop' | 'give' | 'exit' | 'craft' | 'attack'
+   * Действие игрока. { type: 'use', key } | 'torch' | 'select' | 'move' | 'drop' | 'give' | 'exit' | 'craft' | 'attack' | 'reload'
    */
   function act(id, action) {
     const p = players.get(id);
@@ -366,6 +411,9 @@ export function createSession() {
       case 'attack':
         attack(p);
         break;
+      case 'reload':
+        reload(p);
+        break;
       case 'exit':
         if (seat >= 0 && !leaveCar(p)) say('Здесь не выйти', id);
         break;
@@ -381,7 +429,11 @@ export function createSession() {
     const p = players.get(id);
     if (!p || p.vitals.state !== 'alive') return;
     const seat = seatOf(p);
-    if (action.type === 'attack') {
+    if (action.type === 'reload') {
+      if (seat >= 0 || !reloadable(p.inventory)) return;
+      load(p.inventory);
+      p.attackWait = GUN.reload;
+    } else if (action.type === 'attack') {
       // Силы и паузу гость считает у себя, исход удара — у хоста.
       const weapon = weaponReady(id);
       if (!weapon) return;
@@ -685,7 +737,7 @@ export function createSession() {
   }
 
   return {
-    weaponReady,
+    weaponReady, reloadable, spare,
     world, home, car, monster, director, items, players,
     addPlayer, removePlayer, prompt, act, giveTarget, step, stepLocal, setRemote,
     snapshot, mirror, predict, drain, restart, clear, online, emit,

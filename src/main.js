@@ -22,7 +22,7 @@ import { EYE, SEATS, toWorld } from './car/car.js';
 import { createCarView } from './world/car.js';
 import { createPrintsView } from './events/views.js';
 import { heldItem, indexOfKind } from './items/inventory.js';
-import { weaponOf } from './items/weapons.js';
+import { armedWith, GUN, gunOf } from './items/weapons.js';
 import { createItemViews } from './items/views.js';
 import { createHands } from './player/hands.js';
 import { createAvatar } from './player/avatar.js';
@@ -134,17 +134,37 @@ const torchButton = document.querySelector('#btn-light');
 controls.onLight(() => act({ type: 'torch' }));
 
 const attackButton = document.querySelector('#btn-attack');
-/** Удар тем, что в руке. false — в руке не оружие. */
+/** Удар или выстрел тем, что в руке. false — в руке не оружие. */
 function strike() {
-  if (!weaponOf(heldItem(me.inventory)) || seatIndex() >= 0) return false;
-  const weapon = session.weaponReady(self);
-  if (weapon) {
+  const item = heldItem(me.inventory);
+  if (!armedWith(item) || seatIndex() >= 0) return false;
+  if (!session.weaponReady(self)) return true;
+  if (!gunOf(item)) {
     act({ type: 'attack' });
     updateHands.swing();
     ambience.whoosh();
+  } else if (item.ammo > 0) {
+    act({ type: 'attack' });
+    updateHands.shoot();
+  } else if (session.reloadable(me.inventory)) reload();
+  else {
+    ambience.empty();
+    say('Патронов нет');
   }
   return true;
 }
+function reload() {
+  if (seatIndex() >= 0 || downedNow() || me.attackWait > 0 || !session.reloadable(me.inventory)) return;
+  act({ type: 'reload' });
+  updateHands.reload(GUN.reload);
+  ambience.reload(camera.position, camera.position, true);
+}
+const reloadButton = document.querySelector('#btn-reload');
+const ammoText = document.querySelector('#ammo');
+const attackIcon = document.querySelector('#attack-icon');
+const BLADE = attackIcon.getAttribute('d');
+const SIGHT = 'M12 5a7 7 0 100 14 7 7 0 000-14zM12 2v5M12 17v5M2 12h5M17 12h5';
+controls.onReload(reload);
 controls.onAttack(strike);
 
 
@@ -156,6 +176,7 @@ const desktop = createDesktopControls(controls, document.querySelector('#hud'), 
   },
   light: () => act({ type: 'torch' }),
   attack: () => strike(),
+  reload: () => reload(),
   select: (index) => act({ type: 'select', index }),
   // Колесо перебирает быстрые слоты.
   scroll: (step) => {
@@ -270,6 +291,10 @@ function handle(events) {
     else if (e.type === 'door') ambience.door(e.open);
     else if (e.type === 'craft') ambience.craft();
     else if (e.type === 'swing') ambience.swing(e.hit, e.at, camera.position, e.by === self);
+    else if (e.type === 'shot') ambience.shot(e.hit, e.at, camera.position, e.by === self);
+    else if (e.type === 'reload') {
+      if (e.by !== self) ambience.reload(e.at, camera.position, false); // свой уже прозвучал
+    }
     else if (e.type === 'appeared') Object.assign(monsterPrevious, monster.pos);
     else if (e.type === 'down') {
       bagUI.close();
@@ -312,7 +337,18 @@ function updateStatus(dt) {
   const seat = seatIndex();
   torchButton.disabled = downedNow() || (seat < 0 ? indexOfKind(me.inventory, 'torch') < 0 : seat !== 0);
   torchButton.classList.toggle('on', seat < 0 ? lit : car.state.lights);
-  const weapon = seat < 0 && !downedNow() ? weaponOf(held) : null;
+  const weapon = seat < 0 && !downedNow() ? armedWith(held) : null;
+  const gun = weapon ? gunOf(held) : null;
+  attackButton.classList.toggle('gun', Boolean(gun));
+  const icon = gun ? SIGHT : BLADE;
+  if (attackIcon.getAttribute('d') !== icon) attackIcon.setAttribute('d', icon);
+  ammoText.hidden = !gun;
+  if (gun) {
+    const text = `${held.ammo} / ${session.spare(me.inventory)}`;
+    if (ammoText.textContent !== text) ammoText.textContent = text;
+  }
+  reloadButton.hidden = !gun || held.ammo >= GUN.mag || !session.spare(me.inventory);
+  reloadButton.classList.toggle('wait', me.attackWait > 0);
   attackButton.hidden = !weapon;
   attackButton.classList.toggle('wait', Boolean(weapon) && !session.weaponReady(self));
   torchLight.intensity = lit ? 30 * Math.min(1, 0.35 + held.charge / 30) : 0;

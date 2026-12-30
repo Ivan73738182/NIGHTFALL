@@ -4,7 +4,7 @@
 import { isFree } from '../player/collision.js';
 import { revive } from '../player/vitals.js';
 import { lineOfSight } from '../monster/senses.js';
-import { weaponOf } from './weapons.js';
+import { GUN, weaponOf } from './weapons.js';
 import { addItem, canAdd, createInventory, indexOfKind, removeItem, selectSlot, takeOne } from './inventory.js';
 
 export const PICK_REACH = 1.9;
@@ -17,6 +17,8 @@ export function createItemWorld() {
     const item = { id, kind, ...(kind === 'torch' ? { charge: 100, on: false } : {}) };
     const weapon = weaponOf(item);
     if (weapon) item.dur = weapon.dur;
+    if (kind === 'pistol') item.ammo = GUN.mag / 2; // найденный заряжен наполовину
+    if (kind === 'ammo') item.n = GUN.pack;
     return item;
   };
   const create = (kind) => make(state.nextId++, kind);
