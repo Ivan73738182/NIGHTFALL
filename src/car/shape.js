@@ -5,7 +5,7 @@ import { SEATS } from './car.js';
 
 export const COLORS = {
   paint: 0x7a2027, trim: 0x1d2025, chrome: 0xaab2bd, tyre: 0x111214, rim: 0x8b929c,
-  dark: 0x26292f, leather: 0x6b4a30, stitch: 0x3d2b1d, skin: 0xc99470, sleeve: 0x34465c,
+  dark: 0x26292f, leather: 0x6b4a30, stitch: 0x3d2b1d,
   olive: 0x4f6b32, wood: 0x8a6540, plate: 0xd8d6cc, amber: 0xc97b22,
   glass: 0x9fc0d8, head: 0x55534a, tail: 0x5a1412, screen: 0x2f7f78,
 };
@@ -40,7 +40,7 @@ export function createMesh() {
     hexa(mat, [[l, y, f], [r, y, f], [r, y, b], [l, y, b], [l, t, f], [r, t, f], [r, t, b], [l, t, b]]);
   }
 
-  /** Балка из точки a в точку b сечением w × h. */
+  /** Балка из точки a в точку b сечением w × h. У стоячей балки w — поперёк машины, h — вдоль. */
   function beam(mat, a, b, w, h = w) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const unit = (v) => {
@@ -49,7 +49,7 @@ export function createMesh() {
     };
     const cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const dir = unit(d);
-    const side = unit(cross(dir, Math.abs(dir[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0]));
+    const side = unit(cross(dir, Math.abs(dir[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0]));
     const up = cross(side, dir);
     const corner = (p, i, j) => p.map((c, k) => c + side[k] * i * (w / 2) + up[k] * j * (h / 2));
     hexa(mat, [a, b].flatMap((p) => [corner(p, -1, -1), corner(p, 1, -1), corner(p, 1, 1), corner(p, -1, 1)]));
@@ -140,7 +140,7 @@ export function wheelShape(side, lite = false) {
   return m.parts;
 }
 
-/** Руль в своих осях: лежит в плоскости xy. С руками водителя — отдельным набором. */
+/** Руль в своих осях: лежит в плоскости xy. */
 export function steeringShape(lite = false) {
   const wheel = createMesh();
   const seg = lite ? 12 : 24;
@@ -150,13 +150,7 @@ export function steeringShape(lite = false) {
   for (const end of [[-R, 0, 0], [R, 0, 0], [0, -R, 0]]) wheel.beam('dark', [0, 0, 0], end, 0.04, 0.022);
   wheel.box('dark', 0, -0.045, 0.008, 0.11, 0.09, 0.028);
   wheel.box('chrome', 0, -0.013, 0.026, 0.026, 0.026, 0.008);
-  const hands = createMesh();
-  for (const side of [-1, 1]) {
-    const x = side * 0.148;
-    hands.box('skin', x, 0.035, 0.018, 0.055, 0.085, 0.06);
-    hands.beam('sleeve', [x + side * 0.012, 0.03, 0.04], [side * 0.24, -0.16, 0.27], 0.075);
-  }
-  return { wheel: wheel.parts, hands: hands.parts };
+  return wheel.parts;
 }
 
 /** Дворник: растёт вверх от оси в начале координат. */

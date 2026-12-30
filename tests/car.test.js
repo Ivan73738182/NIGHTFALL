@@ -166,3 +166,18 @@ test('форма машины укладывается в габариты и л
   assert.ok(count(wheelShape(1, true)) < count(wheelShape(1, false)));
   assert.ok(count(bodyShape(false)) < 6000);
 });
+
+test('спинки сидений стоят поперёк машины и позади сидящего', () => {
+  const v = bodyShape(false).leather;
+  for (const seat of SEATS) {
+    // Вершины спинки выше подушки и ниже подголовника.
+    const back = [];
+    for (let i = 0; i < v.length; i += 3) {
+      const [x, y, z] = v.slice(i, i + 3);
+      if (Math.abs(x - seat.x) < 0.3 && z > seat.z + 0.2 && z < seat.z + 0.5 && y > 0.66 && y < 1.16) back.push([x, z]);
+    }
+    const span = (k) => Math.max(...back.map((p) => p[k])) - Math.min(...back.map((p) => p[k]));
+    assert.ok(span(0) > 0.4, `ширина спинки ${span(0)}`);
+    assert.ok(span(1) < 0.25, `толщина спинки ${span(1)}`);
+  }
+});

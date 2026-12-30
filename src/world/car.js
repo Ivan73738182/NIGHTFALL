@@ -48,16 +48,12 @@ export function createCarView(scene, lite = false) {
 
   add(body, bodyShape(lite));
 
-  // Руль наклонён к водителю; руки на нём видны только тому, кто ведёт.
+  // Руль наклонён к водителю.
   const column = new THREE.Group();
   column.position.set(STEERING.x, STEERING.y, STEERING.z);
   column.rotation.x = STEERING.tilt;
   const wheel = new THREE.Group();
-  const hands = new THREE.Group();
-  const steering = steeringShape(lite);
-  add(wheel, steering.wheel);
-  add(hands, steering.hands);
-  wheel.add(hands);
+  add(wheel, steeringShape(lite));
   column.add(wheel);
   body.add(column);
 
@@ -142,8 +138,8 @@ export function createCarView(scene, lite = false) {
   let travelled = 0;
 
   return {
-    /** extra: { dt, wet, drives } — время кадра, идёт ли дождь, за рулём ли этот игрок. */
-    update(pos, state, { dt = 0, wet = false, drives = false } = {}) {
+    /** extra: { dt, wet } — время кадра и идёт ли дождь. */
+    update(pos, state, { dt = 0, wet = false } = {}) {
       car.position.set(pos.x, pos.y, pos.z);
       // Наклон по склону: высота земли у передней и задней оси, у левого и правого борта.
       const sin = Math.sin(pos.yaw);
@@ -165,7 +161,6 @@ export function createCarView(scene, lite = false) {
           ? Math.sin(travelled * 5.3) * Math.sin(travelled * 2.1) * 0.012 : 0;
       }
       wheel.rotation.z = -state.steer * 2.2;
-      hands.visible = drives;
       for (const w of wheels) {
         w.spin.rotation.x = -state.roll;
         if (w.front) w.pivot.rotation.y = -state.steer * CAR.maxSteer;

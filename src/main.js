@@ -956,7 +956,7 @@ renderer.setAnimationLoop((now) => {
   monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, me.body.pos, dt);
   syncPrints(director.data.prints);
   const wet = world.wet();
-  carView.update(carSmooth, car.state, { dt, wet, drives: seatIndex() === 0 });
+  carView.update(carSmooth, car.state, { dt, wet });
   if (now - promptAt >= 100) {
     promptAt = now;
     updatePrompt();
