@@ -71,7 +71,7 @@ export function createScene(world, renderer, lite = false) {
         for (const material of [node.material].flat()) if (material) material.needsUpdate = true;
       });
     },
-    update(t, dt, camera, home, flicker = 0) {
+    update(t, dt, camera, home, flicker = 0, boost = 1) {
       // Мигание: свет есть, но на мгновения пропадает.
       const on = home.powered() && !(flicker > 0 && Math.sin(t * 43) + Math.sin(t * 17) < -0.3);
       forest.update(t, camera, home.data.weather);
@@ -89,7 +89,7 @@ export function createScene(world, renderer, lite = false) {
       const { x, y, z } = camera.position;
       const inside = inSafeZone(x, z) ? (on ? 0.75 : 0.38) * (y < 0 ? 0.7 : 1) : shelterAt(x, z) ? 0.5 : 1;
       indoorLight += (inside - indoorLight) * Math.min(1, dt * 4);
-      lighting.hemi.intensity *= indoorLight;
+      lighting.hemi.intensity *= indoorLight * boost;
       indicators.update(t, home);
       lamps.update(t, camera.position, camera.far, home);
       materials.lamp.color.setHex(on ? 0xffd9a0 : 0x3a3630);

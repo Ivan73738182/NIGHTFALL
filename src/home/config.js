@@ -9,6 +9,7 @@ export const HOME = {
   chargeRate: 0.35,    // % в секунду при ясном небе
   lampDrain: 0.08,
   chargerDrain: 0.05,
+  cameraDrain: 0.07, // компьютер и камеры, пока за ними сидят
   outageTime: 300,
   logBurn: 90,         // секунд горит одно полено
   twigBurn: 30,        // а вязанка веток — втрое меньше

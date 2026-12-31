@@ -33,6 +33,9 @@ import { createAmbience } from './audio/ambience.js';
 import { createMonsterModel } from './monster/model.js';
 import { createRamView } from './monster/ramview.js';
 import { createScene } from './world/scene.js';
+import { createCameraProps } from './world/cameras.js';
+import { createCctv } from './ui/cctv.js';
+import { DESK } from './world/plan/cameras.js';
 
 /** localStorage может быть недоступен — тогда игра работает без сохранений. */
 const storage = {
@@ -130,6 +133,10 @@ const carView = createCarView(scene, QUALITY[booted].liteModels);
 const syncPrints = createPrintsView(scene, world.groundAt);
 const preview = createAvatar(scene); // персонаж на экране «Персонаж»
 const remotes = createRemotes(scene);
+const cameraProps = createCameraProps(scene);
+const cctv = createCctv(hud, { stand: () => act({ type: 'stand' }) });
+const selfAvatar = createAvatar(scene, 0); // себя видно на камере в кабинете
+const atDesk = () => Boolean(me.desk) && !downedNow();
 
 /** Действие своего игрока: в гостях его выполняет хост. */
 function act(action) {
@@ -181,16 +188,19 @@ controls.onAttack(strike);
 const desktop = createDesktopControls(controls, document.querySelector('#hud'), {
   playing: () => mode === 'game' && !bagUI.isOpen(),
   use: () => {
-    if (seatIndex() >= 0) act({ type: 'exit' });
+    if (atDesk()) act({ type: 'stand' });
+    else if (seatIndex() >= 0) act({ type: 'exit' });
     else useFocused();
   },
   light: () => act({ type: 'torch' }),
   attack: () => strike(),
   reload: () => reload(),
   horn: () => horn(),
-  select: (index) => act({ type: 'select', index }),
+  // За компьютером клавиши 1 и 2 листают камеры.
+  select: (index) => (atDesk() ? cctv.select(index ? 1 : -1) : act({ type: 'select', index })),
   // Колесо перебирает быстрые слоты.
   scroll: (step) => {
+    if (atDesk()) return cctv.select(step > 0 ? 1 : -1);
     const from = me.inventory.held ?? (step > 0 ? -1 : 3);
     for (let n = 1; n <= 3; n++) {
       const index = (from + step * n + 6) % 3;
@@ -990,18 +1000,37 @@ renderer.setAnimationLoop((now) => {
     const eye = toWorld(carSmooth, seatPose.x, seatPose.z - 0.04, EYE);
     camera.position.set(eye.x, eye.y, eye.z);
     camera.rotation.set(controls.look.pitch, carSmooth.yaw + controls.look.yaw, 0);
+  } else if (atDesk()) {
+    const { time } = home.data;
+    cctv.update(camera, controls.look, dt, {
+      t: now / 1000, powered: home.powered(), night: time >= 20 || time < 6,
+      time: `${String(Math.floor(time)).padStart(2, '0')}:${String(Math.floor((time % 1) * 60)).padStart(2, '0')}`,
+    });
   } else updateCamera(me.body, smooth, controls.look, dt, downedNow());
+  if (!atDesk()) cctv.close();
+  cameraProps.update(now / 1000, camera.position, home.powered(), atDesk() ? { index: cctv.index, pan: cctv.pan } : null);
+  selfAvatar.show(atDesk());
+  if (atDesk()) {
+    selfAvatar.setColor(me.color);
+    selfAvatar.root.position.set(DESK.seat.x, DESK.seat.y + 0.05, DESK.seat.z);
+    selfAvatar.root.rotation.y = DESK.yaw;
+    selfAvatar.update({ seated: true }, dt);
+  }
   if (net) remotes.update(session, self, carSmooth, dt, watched?.id ?? null, netPose);
   updateStatus(dt);
   bagUI.render(me.inventory, Boolean(session.giveTarget(self)), seatIndex() < 0 && benchNear(me.body.pos));
   syncItems(items.state.dropped, home.data.docked, camera.position);
-  const held = seatIndex() >= 0 ? null : heldItem(me.inventory);
+  const held = seatIndex() >= 0 || atDesk() ? null : heldItem(me.inventory);
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
   updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);
-  updateScene(now / 1000, dt, camera, home, director.data.flicker);
+  if (atDesk()) torchLight.intensity = 0;
+  // Ночной режим камер: картинка светлее.
+  const boost = atDesk() && home.isNight() ? 3.2 : 1;
+  updateScene(now / 1000, dt, camera, home, director.data.flicker, boost);
   // Первый столбец матрицы камеры — «вправо»: по нему звуки расходятся по ушам.
   const side = camera.matrixWorld.elements;
-  ambience.update(dt, camera.position, home, { x: side[0], z: side[2] });
+  // Слышно всегда там, где сидит игрок, а не там, где камера.
+  ambience.update(dt, atDesk() ? me.body.pos : camera.position, home, { x: side[0], z: side[2] });
   ambience.car(dt, car.state, camera.position, {
     right: { x: side[0], z: side[2] }, inside: seatIndex() >= 0, wet,
     surface: surfaceAt(car.state.x, car.state.z, wet),

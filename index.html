@@ -50,6 +50,14 @@
       <svg viewBox="0 0 24 24"><path d="M3 10v4h4l7 5V5l-7 5zM17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11"/></svg>
     </button>
     <button id="btn-exit" class="use" hidden>Выйти</button>
+    <div id="cctv" hidden>
+      <div class="screen"></div>
+      <div class="lost">НЕТ СИГНАЛА<small>нет электричества</small></div>
+      <header><i></i><span id="cctv-name"></span><time id="cctv-time"></time></header>
+      <button id="cctv-prev" class="btn" aria-label="Предыдущая камера"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="cctv-next" class="btn" aria-label="Следующая камера"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button id="cctv-stand">Встать</button>
+    </div>
     <div id="quick">
       <button class="slot" data-quick="0"></button>
       <button class="slot" data-quick="1"></button>

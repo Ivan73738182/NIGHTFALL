@@ -5,6 +5,7 @@ import { createCar, SEATS, toWorld } from '../car/car.js';
 import { benchNear, BRACEABLE, costText, craft, missing, RECIPES, REPAIRS, spend } from '../craft/recipes.js';
 import { createDirector } from '../events/director.js';
 import { findInteraction } from '../home/interactions.js';
+import { DESK, nearDesk } from '../world/plan/cameras.js';
 import { createHome } from '../home/state.js';
 import { heldItem, ITEMS, label, moveItem, removeItem, selectSlot, takeOne, toggleTorch } from '../items/inventory.js';
 import { containerAt, scatterLoot } from '../items/loot.js';
@@ -79,6 +80,7 @@ export function createSession() {
       ack: 0, // номер последнего выполненного действия гостя
       swing: 0, // счётчик ударов: по нему другие телефоны играют замах
       attackWait: 0,
+      desk: false, // сидит за компьютером
     };
   }
 
@@ -90,6 +92,7 @@ export function createSession() {
       p.color = color;
       p.epoch += 1;
       p.ack = 0;
+      p.desk = false;
     } else {
       p = newPlayer(id, color);
       players.set(id, p);
@@ -101,6 +104,7 @@ export function createSession() {
     const p = players.get(id);
     if (!p) return;
     if (seatOf(p) >= 0) leaveCar(p, true);
+    if (p.desk) leaveDesk(p);
     p.online = false;
     p.drive = { throttle: 0, steer: 0 };
   }
@@ -109,6 +113,29 @@ export function createSession() {
     p.epoch += 1;
     emit('teleport', { to: p.id, pos: { ...p.body.pos }, yaw: p.look.yaw, pitch: p.look.pitch, seat: seatOf(p), epoch: p.epoch });
   };
+
+  const deskTaken = () => online().some((o) => o.desk);
+
+  function sitAtDesk(p) {
+    if (deskTaken()) return;
+    p.desk = true;
+    p.inventory.held = null;
+    for (const item of p.inventory.slots) if (item?.kind === 'torch') item.on = false;
+    Object.assign(p.body.pos, DESK.seat);
+    Object.assign(p.body.vel, { x: 0, y: 0, z: 0 });
+    p.body.crouching = false;
+    p.look.yaw = DESK.yaw;
+    p.look.pitch = -0.1;
+    teleport(p);
+  }
+
+  function leaveDesk(p) {
+    p.desk = false;
+    Object.assign(p.body.pos, DESK.stand);
+    p.look.yaw = DESK.yaw;
+    p.look.pitch = 0;
+    teleport(p);
+  }
 
   function sit(p, seat) {
     if (!car.enter(seat, p.id)) return;
@@ -149,7 +176,7 @@ export function createSession() {
   /** Что сделает кнопка действия: { key, text, run? } или null. */
   function prompt(id) {
     const p = players.get(id);
-    if (!p || p.vitals.state !== 'alive' || seatOf(p) >= 0) return null;
+    if (!p || p.vitals.state !== 'alive' || seatOf(p) >= 0 || p.desk) return null;
     const { pos } = p.body;
     const inv = p.inventory;
     const { yaw } = p.look;
@@ -186,6 +213,11 @@ export function createSession() {
     }
     const seat = car.nearestSeat(pos);
     if (seat >= 0) return { key: `seat:${seat}`, text: SEATS[seat].name, run: () => sit(p, seat) };
+
+    if (nearDesk(pos)) {
+      if (deskTaken()) return { key: 'desk', text: 'Компьютер занят' };
+      return { key: 'desk', text: 'Сесть за компьютер', run: () => sitAtDesk(p) };
+    }
 
     const point = findInteraction(home, inv, pos, yaw, items.create);
     if (point) return { key: `home:${point.id}`, text: point.text, run: point.run };
@@ -410,6 +442,11 @@ export function createSession() {
     const seat = seatOf(p);
     const inv = p.inventory;
     const index = Number.isInteger(action.index) ? action.index : -1;
+    // За компьютером можно только встать.
+    if (p.desk) {
+      if (action.type === 'stand') leaveDesk(p);
+      return;
+    }
     switch (action.type) {
       case 'use': {
         const found = prompt(id);
@@ -509,11 +546,13 @@ export function createSession() {
     if (!p) return;
     const seat = seatOf(p);
     p.attackWait = Math.max(0, p.attackWait - dt);
-    const allowed = stepVitals(p.vitals, command, p.body, dt);
+    const allowed = stepVitals(p.vitals, p.desk ? IDLE : command, p.body, dt);
     if (seat >= 0) {
       Object.assign(p.body.pos, toWorld(car.state, SEATS[seat].x, SEATS[seat].z));
       // Мотор слышно: стоящий — тише, едущий — далеко.
       p.vitals.noise = car.state.fuel > 0 && car.state.seats[0] !== null ? (car.state.speed ? 20 : 9) : 0;
+    } else if (p.desk) {
+      Object.assign(p.body.pos, DESK.seat);
     } else {
       // По пояс в воде идти тяжело.
       const wading = world.waterAt(p.body.pos.x, p.body.pos.z) > 0.45 && p.body.pos.y < -1.2;
@@ -532,7 +571,7 @@ export function createSession() {
     const p = players.get(id);
     if (!p?.online || m.e !== p.epoch) return;
     const ok = (v) => Number.isFinite(v?.x) && Number.isFinite(v?.y) && Number.isFinite(v?.z);
-    if (seatOf(p) < 0 && p.vitals.state === 'alive' && ok(m.pos) && ok(m.vel)) {
+    if (seatOf(p) < 0 && !p.desk && p.vitals.state === 'alive' && ok(m.pos) && ok(m.vel)) {
       Object.assign(p.body.pos, { x: m.pos.x, y: m.pos.y, z: m.pos.z });
       Object.assign(p.body.vel, { x: m.vel.x, y: m.vel.y, z: m.vel.z });
       p.body.crouching = Boolean(m.c);
@@ -594,7 +633,9 @@ export function createSession() {
   function step(dt, commands = {}) {
     const everyone = online();
     const torches = everyone.flatMap((p) => p.inventory.slots.filter((i) => i?.kind === 'torch'));
-    for (const type of home.update(dt, torches)) {
+    // Упавшего сбрасывает со стула.
+    for (const p of everyone) if (p.desk && p.vitals.state !== 'alive') leaveDesk(p);
+    for (const type of home.update(dt, torches, everyone.some((p) => p.desk))) {
       if (type === 'thunder') emit('thunder');
       else emit('home', { name: type });
       // Каждое утро в гараже появляется канистра, если запас кончился.
@@ -735,6 +776,7 @@ export function createSession() {
         look: p.look,
         inventory: p.inventory,
         swing: p.swing,
+        desk: p.desk,
         health: p.vitals.health,
         state: p.vitals.state,
         downLeft: p.vitals.downLeft,
@@ -776,6 +818,7 @@ export function createSession() {
       p.color = s.color;
       p.ack = s.ack;
       p.swing = s.swing;
+      p.desk = s.desk;
       p.inventory = s.inventory;
       Object.assign(p.vitals, { health: s.health, state: s.state, downLeft: s.downLeft, safe: s.safe });
       // Своё положение берём у хоста только после переноса (машина, перезапуск).
@@ -794,7 +837,7 @@ export function createSession() {
     return {
       id, color, online: true, remote: true, body: createPlayer(world.spawn),
       look: { yaw: 0, pitch: 0 }, vitals: createVitals(), inventory: { slots: [], held: null },
-      drive: { throttle: 0, steer: 0 }, epoch: 0, ack: 0, swing: 0, attackWait: 0,
+      drive: { throttle: 0, steer: 0 }, epoch: 0, ack: 0, swing: 0, attackWait: 0, desk: false,
     };
   }
 
@@ -821,6 +864,7 @@ export function createSession() {
       p.look.pitch = 0;
       p.vitals = createVitals();
       p.inventory = items.loadout();
+      p.desk = false;
       p.epoch += 1;
       emit('teleport', { to: p.id, pos: { ...p.body.pos }, yaw: p.look.yaw, pitch: 0, seat: -1, epoch: p.epoch });
     }

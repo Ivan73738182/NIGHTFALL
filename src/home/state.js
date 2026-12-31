@@ -51,7 +51,8 @@ export function createHome(seed = 2024) {
   }
 
   /** carried — фонарики в руках и карманах игроков. Возвращает список событий. */
-  function update(dt, carried = []) {
+  /** watching — кто-то смотрит камеры с компьютера. */
+  function update(dt, carried = [], watching = false) {
     const events = [];
     const before = data.time;
     data.time = (data.time + dt / HOME.hourSeconds) % 24;
@@ -88,6 +89,7 @@ export function createHome(seed = 2024) {
     let flow = 0;
     if (data.panels && data.outage <= 0) flow += HOME.chargeRate * sunlight();
     if (powered()) flow -= HOME.lampDrain;
+    if (powered() && watching) flow -= HOME.cameraDrain;
     for (const torch of data.docked) {
       if (powered() && torch.charge < 100) {
         torch.charge = Math.min(100, torch.charge + HOME.torchCharge * dt);

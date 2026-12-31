@@ -59,11 +59,11 @@ export function createRemotes(scene) {
       for (const p of team) {
         const v = view(p.id, p.color);
         const seat = session.car.state.seats.indexOf(p.id);
-        const net = poseOf(p.id);
+        const net = p.desk ? null : poseOf(p.id);
         const pos = seat >= 0 ? toWorld(car, SEATS[seat].x, SEATS[seat].z) : net ?? p.body.pos;
         const yaw = seat >= 0 ? car.yaw : net?.yaw ?? p.look.yaw;
         const speed = net?.speed ?? Math.hypot(p.body.vel.x, p.body.vel.z);
-        const held = seat >= 0 ? null : heldItem(p.inventory);
+        const held = seat >= 0 || p.desk ? null : heldItem(p.inventory);
         const downed = p.vitals.state !== 'alive';
         v.avatar.setColor(p.color);
         v.avatar.show(p.id !== hidden);
@@ -73,9 +73,9 @@ export function createRemotes(scene) {
         if (v.swing !== null && p.swing !== v.swing) v.avatar.swing();
         v.swing = p.swing;
         v.avatar.update({
-          speed: seat >= 0 ? 0 : speed,
+          speed: seat >= 0 || p.desk ? 0 : speed,
           crouching: p.body.crouching,
-          seated: seat >= 0,
+          seated: seat >= 0 || p.desk,
           downed,
           holding: Boolean(held),
           pitch: net?.pitch ?? p.look.pitch,
