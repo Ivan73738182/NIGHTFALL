@@ -1,6 +1,7 @@
 // Машина: движение, столкновения, места, бензин. Без Three.js.
 // state — обычный объект: в LAN им владеет хост, водитель шлёт только команды.
 import { isFree } from '../player/collision.js';
+import { freeSpot } from '../world/unstuck.js';
 import { PLAYER } from '../config.js';
 import { indexOfKind, removeItem } from '../items/inventory.js';
 import { lineOfSight } from '../monster/senses.js';
@@ -112,6 +113,34 @@ export function createCar(world) {
     return false;
   }
 
+  /** Насколько глубоко кузов влез в препятствие: обычная езда сюда не доводит. */
+  function wedged(s) {
+    const solid = world.trunks ? world.boxes.concat(world.trunks(s.x, s.z, 4)) : world.boxes;
+    const deep = HALF_WIDTH - 0.3;
+    return BODY.some((z) => {
+      const p = toWorld(s, 0, z);
+      return solid.some((b) => !b.car && b.max.y >= s.y + 0.4 && b.min.y <= s.y + 1.5 &&
+        Math.hypot(p.x - Math.max(b.min.x, Math.min(p.x, b.max.x)), p.z - Math.max(b.min.z, Math.min(p.z, b.max.z))) < deep);
+    });
+  }
+
+  /** Переставляет застрявшую машину на ближайшее чистое место. */
+  function unwedge() {
+    for (let r = 0.25; r <= 6; r += 0.25) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const x = state.x + Math.cos(a) * r;
+        const z = state.z + Math.sin(a) * r;
+        const next = { ...state, x, z, y: world.groundAt(x, z) };
+        if (collides(next, []) || wedged(next)) continue;
+        Object.assign(state, { x, y: next.y, z, speed: 0, slip: 0 });
+        placeBoxes();
+        return true;
+      }
+    }
+    return false;
+  }
+
   const towardZero = (v, step) => (Math.abs(v) <= step ? 0 : v - Math.sign(v) * step);
 
   /** input: { throttle: -1…1, steer: -1…1 } от водителя. blockers: [{x,z,r}]. */
@@ -120,6 +149,8 @@ export function createCar(world) {
     const throttle = driven ? input.throttle ?? 0 : 0;
     const steer = driven ? input.steer ?? 0 : 0;
     const engine = state.fuel > 0;
+    // Жмут на газ, а машина сидит в препятствии — выталкиваем.
+    if (Math.abs(throttle) > 0.05 && wedged(state)) unwedge();
 
     const surface = SURFACES[surfaceAt(state.x, state.z, Boolean(world.wet?.()))];
     const top = CAR.maxSpeed * surface.top;
@@ -150,7 +181,14 @@ export function createCar(world) {
       next.x = state.x + (-Math.sin(next.yaw) * state.speed + Math.cos(next.yaw) * next.slip) * dt;
       next.z = state.z + (-Math.cos(next.yaw) * state.speed - Math.sin(next.yaw) * next.slip) * dt;
       next.y = world.groundAt(next.x, next.z);
-      if (collides(next, blockers)) state.speed = state.slip = 0;
+      // Зверь, прижавшийся к кузову, не держит: отъехать от него можно всегда.
+      const holding = blockers.filter((o) => BODY.some((z) => {
+        const was = toWorld(state, 0, z);
+        const will = toWorld(next, 0, z);
+        const gap = Math.hypot(will.x - o.x, will.z - o.z);
+        return gap < HALF_WIDTH + o.r && gap < Math.hypot(was.x - o.x, was.z - o.z);
+      }));
+      if (collides(next, holding)) state.speed = state.slip = 0;
       else {
         Object.assign(state, { x: next.x, y: next.y, z: next.z, yaw: next.yaw, slip: next.slip });
         state.roll += state.speed * dt / 0.36;
@@ -203,17 +241,24 @@ export function createCar(world) {
       [side * 1.4, z], [-side * 1.4, z], [side * 1.4, z + 0.9], [side * 1.4, z - 0.9],
       [0, 2.45], [0, -2.45], [side * 2, z],
     ];
+    const out = (p) => {
+      state.seats[seat] = null;
+      return p;
+    };
     for (const [tx, tz] of tries) {
       const p = toWorld(state, tx, tz);
       p.y = world.groundAt(p.x, p.z) + 0.02;
       const chest = { x: p.x, y: p.y + 1, z: p.z };
       if (isFree(p, PLAYER.halfWidth, PLAYER.standHeight, near(p)) &&
           lineOfSight(chest, toWorld(state, x, z, 1), near(p))) {
-        state.seats[seat] = null;
-        return p;
+        return out(p);
       }
     }
-    return null;
+    // У дверей всё занято (прижались к стене, деревья) — не запираем человека в машине.
+    const beside = toWorld(state, side * 1.4, z);
+    beside.y = world.groundAt(beside.x, beside.z) + 0.02;
+    const spot = freeSpot(beside, PLAYER.halfWidth, PLAYER.standHeight, near(beside), world.groundAt);
+    return spot ? out(spot) : null;
   }
 
   /** Заправить канистрой из инвентаря. */

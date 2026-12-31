@@ -16,7 +16,9 @@ import { createNav, inSafeZone } from '../monster/nav.js';
 import { createRam } from '../monster/ram.js';
 import { RAM } from '../monster/ramconfig.js';
 import { lineOfSight } from '../monster/senses.js';
-import { createPlayer, stepPlayer } from '../player/physics.js';
+import { createPlayer, playerHeight, stepPlayer } from '../player/physics.js';
+import { pushOut } from '../world/unstuck.js';
+import { PLAYER } from '../config.js';
 import { createVitals, damage, exert, makeNoise, NOISE, stepVitals, VITALS } from '../player/vitals.js';
 import { createWorld } from '../world/collision.js';
 import { trunksIn } from '../world/flora/plan.js';
@@ -518,7 +520,10 @@ export function createSession() {
       const slowed = wading
         ? { ...allowed, moveX: allowed.moveX * 0.55, moveY: allowed.moveY * 0.55, run: false, jump: false }
         : allowed;
-      stepPlayer(p.body, slowed, dt, nearby(p.body.pos), world.groundAt);
+      // Наехала машина или оказался внутри дерева — сначала выталкиваем.
+      const around = nearby(p.body.pos);
+      const pushed = pushOut(p.body.pos, PLAYER.halfWidth, playerHeight(p.body), around, world.groundAt);
+      stepPlayer(p.body, slowed, dt, pushed ? nearby(p.body.pos) : around, world.groundAt);
     }
   }
 
@@ -599,6 +604,7 @@ export function createSession() {
       }
     }
     breakDoors();
+    freeBeasts();
     world.doors.update(dt, [...actors(), ...car.bodyPoints()]);
     const driver = everyone.find((p) => seatOf(p) === 0);
     const input = !driver ? {} : driver.remote ? driver.drive
@@ -685,6 +691,21 @@ export function createSession() {
       const z = d.axis === 'x' ? d.fixed : d.at;
       // Сам монстр в проёме не мешает створке: в actors только игроки.
       if (Math.hypot(monster.pos.x - x, monster.pos.z - z) < 1.3 && world.doors.set(d.id, true, actors())) emit('door', { open: true });
+    }
+  }
+
+  /** Монстр или Баран внутри ствола, стены или кузова — выталкиваем. В доме монстр ходит своими путями. */
+  function freeBeasts() {
+    for (const beast of [monster, ram]) {
+      if (beast.state === 'away' || beast.state === 'raid' || beast.state === 'leave') continue;
+      const { pos } = beast;
+      if (inSafeZone(pos.x, pos.z, 1)) continue;
+      // Берём только «туловище»: пороги и ступеньки не в счёт.
+      const body = { x: pos.x, y: pos.y + 0.4, z: pos.z };
+      const around = nearby(body);
+      if (pushOut(body, 0.25, 1, around, (x, z) => world.groundAt(x, z) + 0.4)) {
+        Object.assign(pos, { x: body.x, z: body.z, y: world.groundAt(body.x, body.z) });
+      }
     }
   }
 
