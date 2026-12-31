@@ -34,6 +34,7 @@ export function createHost({ session, transport, roster, selfId, now = clock }) 
   let pending = [];
   let wait = 0;
   let sentItems = null; // вещи шлём, только когда они изменились: их сотни
+  let sim = now(); // часы мира: ровно на шаг за тик, в отличие от часов кадра
 
   const send = (peer, message) => transport.send(peer, JSON.stringify(message));
 
@@ -106,13 +107,15 @@ export function createHost({ session, transport, roster, selfId, now = clock }) 
       if (peers.size) pending.push(...events);
     },
     tick(dt) {
+      sim += dt;
+      if (Math.abs(now() - sim) > 0.25) sim = now();
       if (!peers.size) {
         pending = [];
         return;
       }
       if ((wait -= dt) > 1e-9) return;
       wait = Math.max(0, wait + STATE_EVERY);
-      const ts = now();
+      const ts = sim;
       const snap = session.snapshot();
       const items = JSON.stringify(snap.items);
       if (items === sentItems) delete snap.items;
@@ -138,6 +141,7 @@ export function createClient({ session, transport, id, color, on, now = clock })
   let wait = 0;
   let seq = 0;
   let unconfirmed = []; // действия, которые хост ещё не подтвердил
+  let sim = now();
   const send = (message) => transport.send('host', JSON.stringify(message));
   const driving = () => session.car.state.seats[0] === id;
 
@@ -199,13 +203,15 @@ export function createClient({ session, transport, id, color, on, now = clock })
     },
     /** Отправить своё положение хосту. drive — команды руля. */
     tick(dt, drive) {
+      sim += dt;
+      if (Math.abs(now() - sim) > 0.25) sim = now();
       const p = session.players.get(id);
       if (!ready || !p) return;
       if ((wait -= dt) > 1e-9) return;
       wait = Math.max(0, wait + MOVE_EVERY);
       const { body, look, epoch } = p;
       send({
-        t: 'move', ts: now(), e: epoch, pos: body.pos, vel: body.vel, c: body.crouching, g: body.onGround,
+        t: 'move', ts: sim, e: epoch, pos: body.pos, vel: body.vel, c: body.crouching, g: body.onGround,
         yaw: look.yaw, pitch: look.pitch, drive,
       });
     },

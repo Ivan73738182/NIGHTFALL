@@ -15,6 +15,21 @@ export function createStream(interval) {
   let jitter = 0;
 
   const delay = () => Math.min(MAX_DELAY, interval * 1.3 + jitter * 3);
+  let play = null; // какой момент отправителя сейчас на экране
+  let seen = 0;
+
+  // Часы показа идут ровно и лишь мягко подстраиваются под сеть: без скачков назад.
+  function playhead(now) {
+    const target = now - offset - delay();
+    if (play === null || Math.abs(target - play) > 0.5) play = target;
+    else {
+      const step = Math.max(0, now - seen);
+      const drift = target - (play + step);
+      play += step + Math.max(-step * 0.15, Math.min(step * 0.15, drift * Math.min(1, step * 3)));
+    }
+    seen = now;
+    return play;
+  }
 
   return {
     delay,
@@ -24,6 +39,7 @@ export function createStream(interval) {
       const d = now - ts;
       if (offset === null || Math.abs(d - offset) > 1) {
         offset = d;
+        play = null;
         samples.length = 0;
       } else {
         jitter += (Math.abs(d - offset) - jitter) * 0.05;
@@ -40,7 +56,7 @@ export function createStream(interval) {
     /** Положение, которое надо нарисовать в момент now. null — ничего не приходило. */
     read(now) {
       if (!samples.length) return null;
-      const t = now - offset - delay();
+      const t = playhead(now);
       let i = samples.length - 1;
       while (i > 0 && samples[i - 1].ts > t) i -= 1;
       const b = samples[i];

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PLAYER } from '../config.js';
 import { createItemModel, worldMaterial } from '../items/models.js';
+import { createBender } from './bend.js';
 import { PLAYER_COLORS } from './colors.js';
 import { detailed } from '../world/detail.js';
 import { mixPose, poseFor, stepPhase } from './pose.js';
@@ -31,7 +32,72 @@ const PIVOTS = {
   LegR: [0, HIP, 0.045],
 };
 
+// Суставы внутри конечности, снизу вверх (координаты модели).
+const JOINTS = {
+  LegL: [{ x: 0, y: -0.43, band: 0.018 }, { x: 0, y: -0.27, band: 0.04 }],
+  LegR: [{ x: 0, y: -0.43, band: 0.018 }, { x: 0, y: -0.27, band: 0.04 }],
+  ArmL: [{ x: 0, y: 0.095, band: 0.035 }],
+  ArmR: [{ x: 0, y: 0.095, band: 0.035 }],
+};
+
 let loading = null;
+const trimmed = new Map(); // имя части → только её вершины из общего буфера
+
+/** У всех частей один общий список вершин: оставляем свои, чтобы не гнуть чужие. */
+function trim(name, geometry) {
+  if (trimmed.has(name)) return trimmed.get(name);
+  const index = geometry.index;
+  const map = new Map();
+  const next = new Uint32Array(index.count);
+  for (let i = 0; i < index.count; i++) {
+    const v = index.getX(i);
+    if (!map.has(v)) map.set(v, map.size);
+    next[i] = map.get(v);
+  }
+  const arrays = {};
+  for (const [key, size] of [['position', 3], ['normal', 3], ['tangent', 4], ['uv', 2]]) {
+    const source = geometry.getAttribute(key);
+    if (!source) continue;
+    const array = new Float32Array(map.size * size);
+    const read = ['getX', 'getY', 'getZ', 'getW'];
+    for (const [from, to] of map) {
+      for (let k = 0; k < size; k++) array[to * size + k] = source[read[k]](from);
+    }
+    arrays[key] = { array, size };
+  }
+  const data = { arrays, index: next };
+  trimmed.set(name, data);
+  return data;
+}
+
+/** Своя копия конечности для одного персонажа и функция, которая её сгибает. */
+function limb(name, source) {
+  const { arrays, index } = trim(name, source);
+  const geometry = new THREE.BufferGeometry();
+  const out = {};
+  for (const [key, { array, size }] of Object.entries(arrays)) {
+    const copy = array.slice();
+    geometry.setAttribute(key, new THREE.BufferAttribute(copy, size));
+    out[`${key}s`] = copy;
+  }
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  geometry.computeBoundingSphere();
+  geometry.boundingSphere.radius *= 1.4; // согнутая нога не должна пропадать у края экрана
+  const apply = createBender({
+    positions: arrays.position.array, normals: arrays.normal?.array, tangents: arrays.tangent?.array,
+  }, JOINTS[name]);
+  return {
+    geometry,
+    bend(angles) {
+      if (!apply(angles, out)) return;
+      for (const key of ['position', 'normal', 'tangent']) {
+        const attribute = geometry.getAttribute(key);
+        if (attribute) attribute.needsUpdate = true;
+      }
+    },
+  };
+}
+
 let shared = null; // исходный материал, уже приведённый к выбранному качеству
 const materials = new Map();
 
@@ -93,6 +159,8 @@ export function createAvatar(scene, colorIndex = 0) {
 
   const joints = {};
   const meshes = [];
+  const limbs = {};
+  let pace = 0; // сглаженная скорость: сеть не должна дёргать ноги
   let source = null;
   let color = colorIndex;
   let phase = 0;
@@ -105,6 +173,10 @@ export function createAvatar(scene, colorIndex = 0) {
       source ??= (shared ??= detailed(parts[name].material));
       mesh.material = materialFor(source, color);
       mesh.position.set(-pivot[0], -pivot[1], -pivot[2]);
+      if (JOINTS[name]) {
+        limbs[name] = limb(name, mesh.geometry);
+        mesh.geometry = limbs[name].geometry;
+      }
       const joint = new THREE.Group();
       joint.add(mesh);
       const leg = name.startsWith('Leg');
@@ -160,19 +232,22 @@ export function createAvatar(scene, colorIndex = 0) {
     update(state, dt) {
       if (!meshes.length) return;
       time += dt;
-      phase = stepPhase(phase, state.speed ?? 0, dt);
+      pace += ((state.speed ?? 0) - pace) * (1 - Math.exp(-10 * dt));
+      if (pace < 0.05) pace = 0;
+      phase = stepPhase(phase, pace, dt);
       const k = 1 - Math.exp(-12 * dt);
       crouch += ((state.crouching && !state.seated && !state.downed ? 1 : 0) - crouch) * k;
       lie += ((state.downed ? 1 : 0) - lie) * k;
-      const up = { ...state, downed: false };
+      const up = { ...state, speed: pace, downed: false };
       let p = mixPose(poseFor({ ...up, crouching: false }, phase, time), poseFor({ ...up, crouching: true }, phase, time), crouch);
-      if (state.seated && !state.downed) p = poseFor(state, phase, time);
+      if (state.seated && !state.downed) p = poseFor(up, phase, time);
       if (lie > 0.001) p = mixPose(p, poseFor({ downed: true }, phase, time), lie);
       // feet стоит на полу; лёжа приподнимаем на толщину спины.
       feet.position.y = 0.12 * p.lie;
       feet.rotation.z = p.lie * (Math.PI / 2);
       hips.position.y = HIP + 0.5 - p.drop;
       upper.rotation.z = -p.lean;
+      upper.rotation.y = p.twist;
       joints.Head.rotation.z = -p.head;
       joints.ArmL.rotation.z = p.armL;
       // Взмах: рука взлетает вверх и рубит вперёд.
@@ -187,6 +262,11 @@ export function createAvatar(scene, colorIndex = 0) {
       holder.rotation.z = gun ? -joints.ArmR.rotation.z + 0.35 * k2 : swing ? 0 : -p.armR;
       joints.LegL.rotation.z = p.legL;
       joints.LegR.rotation.z = p.legR;
+      limbs.LegL?.bend([p.ankleL, -p.kneeL]);
+      limbs.LegR?.bend([p.ankleR, -p.kneeR]);
+      limbs.ArmL?.bend([p.elbowL]);
+      // Замах и пистолет — прямой рукой, предмет лежит в кисти.
+      limbs.ArmR?.bend([gun || swing || held ? 0 : p.elbowR]);
     },
   };
 }

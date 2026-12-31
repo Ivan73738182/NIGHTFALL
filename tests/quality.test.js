@@ -37,7 +37,9 @@ test('автоподстройка снижает чёткость только 
   assert.equal(auto.sample(20, 60), 0.9);
   let scale = 1;
   for (let i = 0; i < 100; i++) scale = auto.sample(10, 60);
-  assert.equal(scale, 0.7);
+  assert.equal(scale, 0.6);
+  for (let i = 0; i < 30; i++) scale = auto.sample(60, 60);
+  assert.equal(scale, 0.7, 'ровно 15 секунд — чёткость возвращается');
   assert.equal(auto.reset(), 1);
   for (let i = 0; i < 20; i++) assert.equal(auto.sample(30, 30), 1, '30 из 30 — это норма');
 });

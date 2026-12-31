@@ -9,13 +9,13 @@ export const QUALITY = {
   },
   medium: {
     name: 'Среднее', hint: 'Баланс: мягкие тени поменьше, половина травы, обычный свет',
-    pixelRatio: 1.1, antialias: true, shadows: 1024, grass: 0.55, bushes: 1, treeDetail: 22, plantRange: 24, lamps: 3, streetLights: 1,
+    pixelRatio: 1.1, antialias: true, shadows: 1024, grass: 0.55, bushes: 1, treeDetail: 18, plantRange: 24, lamps: 3, streetLights: 1,
     friendLights: 2, far: 52, fogMin: 0.032, mist: 13, clouds: 9, rain: 300, liteModels: false, adaptive: true,
     litter: true,
   },
   high: {
     name: 'Высокое', hint: 'Всё включено: чёткие тени, густая трава, все лампы, дальний лес',
-    pixelRatio: 1.5, antialias: true, shadows: 2048, grass: 1, bushes: 1, treeDetail: 30, plantRange: 34, lamps: 5, streetLights: 2,
+    pixelRatio: 1.5, antialias: true, shadows: 2048, grass: 1, bushes: 1, treeDetail: 26, plantRange: 34, lamps: 5, streetLights: 2,
     friendLights: 3, far: 70, fogMin: 0, mist: 26, clouds: 18, rain: 500, liteModels: false, adaptive: false,
     litter: true,
   },
@@ -32,27 +32,43 @@ export function recommended(memory) {
 export const needsRestart = (booted, chosen) =>
   QUALITY[booted].antialias !== QUALITY[chosen].antialias || QUALITY[booted].liteModels !== QUALITY[chosen].liteModels;
 
-const MIN_SCALE = 0.7;
+const MIN_SCALE = 0.6;
 const BAD_IN_A_ROW = 4;
+const GOOD_IN_A_ROW = 30; // 15 секунд ровной игры
 
 /**
- * Если кадры долго не успевают, картинка рисуется чуть менее чётко.
- * sample(fps, target) вызывается дважды в секунду и возвращает множитель разрешения.
+ * Если кадры долго не успевают, картинка рисуется чуть менее чётко; когда снова
+ * ровно — чёткость возвращается. sample(fps, target) вызывается дважды в секунду.
  */
 export function createAutoScale() {
   let scale = 1;
   let bad = 0;
+  let good = 0;
+  let need = GOOD_IN_A_ROW;
+  let raised = false;
+  const step = (d) => Math.max(MIN_SCALE, Math.min(1, Math.round((scale + d) * 10) / 10));
   return {
     reset() {
       scale = 1;
       bad = 0;
+      good = 0;
+      need = GOOD_IN_A_ROW;
+      raised = false;
       return scale;
     },
     sample(fps, target) {
-      bad = fps < target * 0.8 ? bad + 1 : 0;
+      bad = fps < target * 0.9 ? bad + 1 : 0;
+      good = fps >= target * 0.96 ? good + 1 : 0;
       if (bad >= BAD_IN_A_ROW) {
         bad = 0;
-        scale = Math.max(MIN_SCALE, Math.round((scale - 0.1) * 10) / 10);
+        // Подняли чёткость и снова тормозим — в следующий раз ждём вдвое дольше.
+        if (raised) need *= 2;
+        raised = false;
+        scale = step(-0.1);
+      } else if (good >= need && scale < 1) {
+        good = 0;
+        raised = true;
+        scale = step(0.1);
       }
       return scale;
     },
