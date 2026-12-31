@@ -11,6 +11,7 @@ import { createDecorView } from './decorview.js';
 import { createForest } from './forest.js';
 import { createGround } from './ground.js';
 import { createIndicators } from './indicators.js';
+import { createHouseGlow } from './houseglow.js';
 import { createLampView } from './lampview.js';
 import { createLighting } from './lighting.js';
 import { createMaterials } from './materials.js';
@@ -38,7 +39,8 @@ export function createScene(world, renderer, lite = false) {
   scene.add(ground.object, forest.object, createBuilding(materials), createProps(materials));
   const lighting = createLighting(scene, renderer);
   const lamps = createLampView();
-  scene.add(lamps.object);
+  const houseGlow = createHouseGlow();
+  scene.add(lamps.object, houseGlow.object);
   const updateFog = createFog(scene);
   const daylight = createDaylight(scene, lighting.hemi, lighting.sun, renderer);
   const sky = createSky();
@@ -81,7 +83,8 @@ export function createScene(world, renderer, lite = false) {
       roads.update(dt, home.data.weather, camera.position, camera.far);
       daylight.update(dt, home.data.time, home.data.weather, camera.position);
       sky.update(dt, home.data.time, home.data.weather, camera, scene.background);
-      lighting.setPower(on, camera.position);
+      lighting.setPower(on, camera.position, dt);
+      houseGlow.update(on, camera.position);
       // Внутри дома небо почти не светит: без ламп по-настоящему темно.
       const { x, y, z } = camera.position;
       const inside = inSafeZone(x, z) ? (on ? 0.75 : 0.38) * (y < 0 ? 0.7 : 1) : shelterAt(x, z) ? 0.5 : 1;

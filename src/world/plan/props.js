@@ -1,5 +1,6 @@
 // Мебель и вещи. coll — коробка столкновения (null у ковров), parts — что рисуем.
 import { box } from '../../player/collision.js';
+import { lampFixtures } from './houselights.js';
 import { part } from './parts.js';
 import { createRandom } from './random.js';
 
@@ -131,14 +132,12 @@ export const FURNITURE = [
   chair(-2.9, 0.1, -7.2), table(1.05, F, -18.7, 0.55, 1, 0.8),
 ];
 
-/** Оборудование на стенах: щиток солнечных панелей и светильники. */
+/** Оборудование на стенах и потолке: щиток солнечных панелей и светильники. */
 export const FIXTURES = [
   solid('metal', 7.4, 1.05, -7.92, 0.55, 0.7, 0.16),
   solid('yellow', 7.4, 1.45, -7.83, 0.14, 0.14, 0.02),
   solid('black', 1.05, 0.9, -18.7, 0.3, 0.07, 0.6),
-  ...[[-4.7, 3], [4.7, 3], [0, 3], [0, 6], [-4.7, 6], [4.7, 6], [-3.5, -0.2], [3.5, -0.2], [0.6, -0.2]]
-    .map(([x, y]) => solid('lamp', x, y - 0.1, -12, 0.45, 0.1, 0.45)),
-  ...[-1.34, 1.34].map((x) => solid('lamp', x, 2, -14.5, 0.12, 0.25, 0.18)),
+  ...lampFixtures(),
 ];
 
 function debris() {

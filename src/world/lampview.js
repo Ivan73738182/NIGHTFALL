@@ -8,7 +8,7 @@ const POOL = 4.6;  // радиус пятна света, м
 const COLOR = 0xffd08a;
 
 /** Круглое мягкое пятно для ореола. */
-function glowTexture() {
+export function glowTexture() {
   const size = 64;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { nearestLamps } from '../quality.js';
+import { assignLights, lightPoint } from './plan/houselights.js';
 
 export function createLighting(scene, renderer) {
   const hemi = new THREE.HemisphereLight(0x8aa2d6, 0x3a2f22, 3.2);
@@ -20,25 +20,23 @@ export function createLighting(scene, renderer) {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 
-  // Пять мест для ламп в доме. Источников света в сцене столько, сколько позволяет качество:
-  // они стоят у ближайших к камере ламп. Число меняется только вместе с настройкой.
-  const LAMPS = [
-    { x: -4.7, y: 2.7, z: -12, color: 0xffc27a, power: 9 },
-    { x: 4.7, y: 2.7, z: -11, color: 0xffd9a8, power: 8 },
-    { x: -1.2, y: 2.5, z: -16, color: 0xffb060, power: 7 },
-    { x: 0, y: 5.7, z: -12, color: 0xffc98a, power: 10 },
-    { x: 0, y: -0.6, z: -13, color: 0xdfe8ff, power: 10 },
-  ];
+  // Настоящих источников столько, сколько позволяет качество. Они стоят только в точках
+  // ламп из общего списка (plan/houselights.js). Число меняется вместе с настройкой.
   const pool = [];
+  const slots = [];
   function setLamps(count) {
     while (pool.length < count) {
       const light = new THREE.PointLight(0xffffff, 0, 9, 1.8);
       scene.add(light);
       pool.push(light);
+      slots.push({ lamp: null, level: 0 });
     }
-    while (pool.length > count) scene.remove(pool.pop());
+    while (pool.length > count) {
+      scene.remove(pool.pop());
+      slots.pop();
+    }
   }
-  setLamps(LAMPS.length);
+  setLamps(5);
 
   return {
     hemi,
@@ -57,11 +55,16 @@ export function createLighting(scene, renderer) {
       }
     },
     /** Без энергии все электрические лампы гаснут. */
-    setPower(on, eye) {
-      nearestLamps(LAMPS, eye, pool.length).forEach((lamp, i) => {
-        pool[i].position.set(lamp.x, lamp.y, lamp.z);
+    setPower(on, eye, dt) {
+      assignLights(slots, eye, dt).forEach(({ lamp, level }, i) => {
+        if (!lamp) {
+          pool[i].intensity = 0;
+          return;
+        }
+        const at = lightPoint(lamp);
+        pool[i].position.set(at.x, at.y, at.z);
         pool[i].color.setHex(lamp.color);
-        pool[i].intensity = on ? lamp.power : 0;
+        pool[i].intensity = on ? lamp.power * level : 0;
       });
     },
   };

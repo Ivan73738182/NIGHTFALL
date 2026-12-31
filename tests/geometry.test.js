@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILDING } from '../src/world/plan/building.js';
+import { INTERIOR } from '../src/world/plan/interior.js';
 import { DEBRIS, FIXTURES, FURNITURE } from '../src/world/plan/props.js';
 
-const parts = [...BUILDING, ...FIXTURES, ...FURNITURE.flatMap((f) => f.parts), ...DEBRIS];
+const parts = [...BUILDING, ...FIXTURES, ...FURNITURE.flatMap((f) => f.parts), ...DEBRIS, ...INTERIOR];
 
 test('нет совпадающих видимых поверхностей (Z-fighting)', () => {
   const clashes = [];
