@@ -16,6 +16,7 @@ import { noiseLabel, VITALS } from './player/vitals.js';
 import { createSession } from './game/session.js';
 import { createClient, createHost, PROTOCOL } from './net/protocol.js';
 import { createLan } from './net/lan.js';
+import { searchHint } from './net/hint.js';
 import { PLAYER_COLORS } from './player/colors.js';
 import { createRemotes } from './world/remotes.js';
 import { EYE, SEATS, surfaceAt, toWorld } from './car/car.js';
@@ -704,12 +705,15 @@ function find() {
   lan.on({ room: foundRoom });
   clearInterval(searching);
   let tries = 0;
-  const look = () => {
+  const look = async () => {
     if (menu.current() !== 'join') return clearInterval(searching);
     lan.discover();
-    if (++tries > 2 && !menu.hasRooms()) menu.joinStatus('Комнат не видно. Можно ввести IP хоста вручную');
+    if (++tries <= 2 || menu.hasRooms()) return;
+    const ips = await lan.addresses().catch(() => []);
+    // Пока ждали адрес, комната могла найтись или игрок уже подключается.
+    if (menu.current() === 'join' && !menu.hasRooms() && !net) menu.joinStatus(searchHint(ips));
   };
-  searching = setInterval(look, 2000);
+  searching = setInterval(look, 2500);
   lan.discover();
 }
 

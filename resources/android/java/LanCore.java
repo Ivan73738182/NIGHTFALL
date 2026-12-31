@@ -113,39 +113,97 @@ public class LanCore {
         }
     }
 
-    /** Спросить всех в сети; ответы приходят в onRoom. Занимает около секунды. */
+    /**
+     * Найти комнаты; ответы приходят в onRoom.
+     * Спрашиваем двумя способами: «всем сразу» и каждый адрес своей сети по отдельности,
+     * потому что многие роутеры и точки доступа широковещание не пропускают.
+     * Для каждой сети свой сокет с её адресом, чтобы вопрос не ушёл в мобильный интернет.
+     */
     public void discover(int millis) {
-        start(() -> {
-            try (DatagramSocket udp = new DatagramSocket()) {
-                udp.setBroadcast(true);
-                byte[] question = QUESTION.getBytes(StandardCharsets.UTF_8);
-                for (InetAddress target : broadcastTargets()) {
-                    try {
-                        udp.send(new DatagramPacket(question, question.length, target, FIND_PORT));
-                    } catch (IOException unreachable) {
-                        // На этом интерфейсе широковещание запрещено.
-                    }
-                }
-                Set<String> seen = new LinkedHashSet<>();
-                long end = System.currentTimeMillis() + millis;
-                byte[] buffer = new byte[2048];
-                long left;
-                while ((left = end - System.currentTimeMillis()) > 0) {
-                    udp.setSoTimeout((int) left);
-                    DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
-                    udp.receive(packet);
-                    String text = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8);
-                    String ip = packet.getAddress().getHostAddress();
-                    if (text.startsWith(ANSWER) && seen.add(ip)) {
-                        listener.onRoom(ip, text.substring(ANSWER.length()));
-                    }
-                }
-            } catch (SocketTimeoutException done) {
-                // Время поиска вышло.
-            } catch (IOException ignored) {
-                // Нет сети — список останется пустым.
+        Set<String> seen = ConcurrentHashMap.newKeySet();
+        List<InterfaceAddress> networks = localInterfaces();
+        if (networks.isEmpty()) start(() -> search(null, millis, seen));
+        for (InterfaceAddress network : networks) start(() -> search(network, millis, seen));
+    }
+
+    private void search(InterfaceAddress network, int millis, Set<String> seen) {
+        try (DatagramSocket udp = searchSocket(network)) {
+            udp.setBroadcast(true);
+            byte[] question = QUESTION.getBytes(StandardCharsets.UTF_8);
+            long end = System.currentTimeMillis() + millis;
+            List<InetAddress> everyone = new ArrayList<>();
+            if (network != null && network.getBroadcast() != null) everyone.add(network.getBroadcast());
+            everyone.add(InetAddress.getByName("255.255.255.255"));
+            ask(udp, question, everyone);
+            if (network != null) {
+                ask(udp, question, neighbours(network.getAddress(), network.getNetworkPrefixLength()));
+                ask(udp, question, everyone); // первый вопрос мог потеряться
             }
-        });
+            byte[] buffer = new byte[2048];
+            long left;
+            while ((left = end - System.currentTimeMillis()) > 0) {
+                udp.setSoTimeout((int) left);
+                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                udp.receive(packet);
+                String text = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8);
+                String ip = packet.getAddress().getHostAddress();
+                if (text.startsWith(ANSWER) && seen.add(ip)) {
+                    listener.onRoom(ip, text.substring(ANSWER.length()));
+                }
+            }
+        } catch (SocketTimeoutException done) {
+            // Время поиска вышло.
+        } catch (IOException ignored) {
+            // Нет сети — список останется пустым.
+        }
+    }
+
+    private static DatagramSocket searchSocket(InterfaceAddress network) throws IOException {
+        if (network != null) {
+            try {
+                return new DatagramSocket(new InetSocketAddress(network.getAddress(), 0));
+            } catch (IOException refused) {
+                // Система не даёт выбрать адрес — ищем обычным сокетом.
+            }
+        }
+        return new DatagramSocket();
+    }
+
+    private static void ask(DatagramSocket udp, byte[] question, List<InetAddress> targets) {
+        int sent = 0;
+        for (InetAddress target : targets) {
+            try {
+                udp.send(new DatagramPacket(question, question.length, target, FIND_PORT));
+                // Маленькими пачками: телефон не успевает отправить сотни пакетов разом.
+                if (++sent % 32 == 0) Thread.sleep(15);
+            } catch (IOException unreachable) {
+                // До этого адреса не достучаться — идём дальше.
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /** Все соседи по подсети (не больше 254), кроме самого телефона. */
+    static List<InetAddress> neighbours(InetAddress own, int prefix) throws IOException {
+        int bits = Math.max(24, Math.min(30, prefix));
+        int mask = -1 << (32 - bits);
+        int self = toInt(own);
+        int first = self & mask;
+        int last = first | ~mask;
+        List<InetAddress> list = new ArrayList<>();
+        for (int ip = first + 1; ip < last; ip++) {
+            if (ip == self) continue;
+            list.add(InetAddress.getByAddress(new byte[] {
+                (byte) (ip >>> 24), (byte) (ip >>> 16), (byte) (ip >>> 8), (byte) ip }));
+        }
+        return list;
+    }
+
+    private static int toInt(InetAddress address) {
+        byte[] b = address.getAddress();
+        return (b[0] & 255) << 24 | (b[1] & 255) << 16 | (b[2] & 255) << 8 | (b[3] & 255);
     }
 
     /** Войти в комнату. Соединение получает имя "host". */
@@ -153,12 +211,27 @@ public class LanCore {
         stop();
         Socket socket = new Socket();
         try {
+            bindNear(socket, ip);
             socket.connect(new InetSocketAddress(ip, GAME_PORT), millis);
         } catch (IOException failed) {
             socket.close();
             throw failed;
         }
         open("host", socket);
+    }
+
+    /** Подключаться с того своего адреса, который в одной подсети с хостом. */
+    private static void bindNear(Socket socket, String ip) throws IOException {
+        InetAddress host = InetAddress.getByName(ip);
+        if (!(host instanceof Inet4Address)) return;
+        for (InterfaceAddress network : localInterfaces()) {
+            int bits = network.getNetworkPrefixLength();
+            if (bits < 8 || bits > 30) continue;
+            int mask = -1 << (32 - bits);
+            if ((toInt(host) & mask) != (toInt(network.getAddress()) & mask)) continue;
+            socket.bind(new InetSocketAddress(network.getAddress(), 0));
+            return;
+        }
     }
 
     public void send(String id, String data) {
@@ -222,6 +295,9 @@ public class LanCore {
             for (NetworkInterface card : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!card.isUp() || card.isLoopback()) continue;
                 String name = card.getName();
+                // Мобильный интернет и VPN — не локальная сеть, там друзей нет.
+                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun")
+                    || name.startsWith("ppp") || name.startsWith("v4-")) continue;
                 for (InterfaceAddress address : card.getInterfaceAddresses()) {
                     InetAddress ip = address.getAddress();
                     if (!(ip instanceof Inet4Address) || !ip.isSiteLocalAddress()) continue;
@@ -234,15 +310,6 @@ public class LanCore {
         }
         wifi.addAll(other);
         return wifi;
-    }
-
-    private static Set<InetAddress> broadcastTargets() throws IOException {
-        Set<InetAddress> targets = new LinkedHashSet<>();
-        for (InterfaceAddress address : localInterfaces()) {
-            if (address.getBroadcast() != null) targets.add(address.getBroadcast());
-        }
-        targets.add(InetAddress.getByName("255.255.255.255"));
-        return targets;
     }
 
     private class Peer {

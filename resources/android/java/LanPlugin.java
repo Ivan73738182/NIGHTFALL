@@ -1,6 +1,9 @@
 package com.ivangames.nightfall;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import com.getcapacitor.JSArray;
@@ -22,6 +25,41 @@ public class LanPlugin extends Plugin implements LanCore.Listener {
         return (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
     }
 
+    private ConnectivityManager connectivity() {
+        return (ConnectivityManager) getContext().getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+    }
+
+    /**
+     * Если у Wi-Fi нет интернета, Android шлёт всё через мобильную связь.
+     * Привязываем игру к Wi-Fi. Когда телефон сам раздаёт точку доступа, такой сети нет — и не нужно.
+     */
+    @SuppressWarnings("deprecation")
+    private void useWifi() {
+        ConnectivityManager manager = connectivity();
+        if (manager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        try {
+            Network found = null;
+            for (Network network : manager.getAllNetworks()) {
+                NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                found = network;
+            }
+            manager.bindProcessToNetwork(found); // null снимает старую привязку
+        } catch (RuntimeException refused) {
+            // Не получилось — ищем как раньше.
+        }
+    }
+
+    /** Многие телефоны без этого не слышат поисковые пакеты. */
+    private synchronized void hearBroadcasts() {
+        WifiManager wifi = wifi();
+        if (wifi == null || lock != null) return;
+        lock = wifi.createMulticastLock("nightfall");
+        lock.setReferenceCounted(false);
+        lock.acquire();
+    }
+
     /** Без этого Wi-Fi экономит батарею, и пакеты приходят рывками с задержкой. */
     @SuppressWarnings("deprecation")
     private synchronized void keepWifiAwake() {
@@ -40,20 +78,15 @@ public class LanPlugin extends Plugin implements LanCore.Listener {
 
     @PluginMethod
     public void host(PluginCall call) {
+        useWifi();
         try {
             core.host(call.getString("info", "{}"));
         } catch (IOException error) {
             call.reject("Не удалось открыть комнату: " + error.getMessage());
             return;
         }
-        // Без этого многие телефоны не слышат поисковые запросы.
         keepWifiAwake();
-        WifiManager wifi = wifi();
-        if (wifi != null && lock == null) {
-            lock = wifi.createMulticastLock("nightfall");
-            lock.setReferenceCounted(false);
-            lock.acquire();
-        }
+        hearBroadcasts();
         call.resolve(ips());
     }
 
@@ -78,7 +111,9 @@ public class LanPlugin extends Plugin implements LanCore.Listener {
 
     @PluginMethod
     public void discover(PluginCall call) {
-        core.discover(1200);
+        useWifi();
+        hearBroadcasts();
+        core.discover(1800);
         call.resolve();
     }
 
@@ -87,6 +122,7 @@ public class LanPlugin extends Plugin implements LanCore.Listener {
         String ip = call.getString("ip", "");
         new Thread(() -> {
             try {
+                useWifi();
                 core.join(ip, 4000);
                 keepWifiAwake(); // после join: внутри него старая связь закрывается
                 call.resolve();
@@ -116,6 +152,8 @@ public class LanPlugin extends Plugin implements LanCore.Listener {
 
     private void shutdown() {
         core.stop();
+        ConnectivityManager manager = connectivity();
+        if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) manager.bindProcessToNetwork(null);
         if (awake != null) {
             awake.release();
             awake = null;
