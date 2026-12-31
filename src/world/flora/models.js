@@ -20,63 +20,63 @@ const dir = (yaw, up = 0) => [Math.cos(yaw) * Math.cos(up), Math.sin(up), Math.s
 const scale = (v, k) => [v[0] * k, v[1] * k, v[2] * k];
 const plus = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
-/** Ёлка: ярусы лап от нижних длинных к верхушке. */
+/** Ёлка: сердцевина из конусов и объёмные лапы ярусами, от длинных нижних к верхушке. */
 function spruce(b, far, { height, radius, tiers, color = SPRUCE, low = 0.18 }) {
   const trunk = height * 0.028 + 0.06;
-  b.tube([[0, -0.2, 0], [0, height * 0.5, 0], [0, height * 0.94, 0]], [trunk * 1.25, trunk * 0.7, 0.03], far ? 4 : 7, BARK);
+  b.tube([[0, -0.2, 0], [0, 0.35, 0], [0, height * 0.5, 0], [0, height * 0.94, 0]],
+    [trunk * 1.6, trunk * 1.15, trunk * 0.7, 0.03], far ? 4 : 9, BARK);
   const base = height * low;
   if (far) {
     for (let i = 0; i < 3; i++) {
-      const y = base + i * height * 0.25;
-      const r = radius * (1 - i * 0.24);
-      for (let k = 0; k < 3; k++) {
-        const a = (k / 3) * Math.PI + i;
-        b.card([0, y - height * 0.04, 0], [0, height * 0.42, 0], dir(a), r * 2, 'needles', color, dir(a + Math.PI / 2, 0.6), 0.2);
-      }
+      b.cone(base + i * (height - base) * 0.27, radius * (1 - i * 0.24), (height - base) * 0.46, 7, color);
     }
     return;
   }
+  const step = (height - base - 0.7) / tiers;
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
-    const y = base + (height - base - 0.6) * t;
-    const reach = radius * (1 - t * 0.82);
-    const count = t < 0.6 ? 8 : 6;
+    const y = base + step * i;
+    const reach = radius * (1 - t * 0.8);
+    const count = t < 0.6 ? 7 : 5;
     for (let k = 0; k < count; k++) {
       const a = (k / count) * TAU + i * 1.7 + b.rnd(-0.25, 0.25);
-      const out = dir(a, b.rnd(-0.42, -0.18));
-      b.card([0, y + b.rnd(-0.12, 0.12), 0], scale(out, reach * b.rnd(0.85, 1.12)), dir(a + Math.PI / 2),
-        reach * 1.15, 'needles', scale(color, b.rnd(0.85, 1.12)), dir(a, 0.9), 0.5);
+      const long = reach * b.rnd(0.85, 1.14);
+      const at = [0, y + step * 0.7 + b.rnd(-0.1, 0.1), 0];
+      b.bough(at, [Math.cos(a) * long, y - long * b.rnd(0.12, 0.3) + step * 0.3, Math.sin(a) * long],
+        long * 0.62 + 0.12, scale(color, b.rnd(0.86, 1.14)), 0.35 + t * 0.4);
     }
   }
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * Math.PI;
-    b.card([0, height - 1.25, 0], [0, 1.5, 0], dir(a), 0.8, 'needles', color, dir(a + Math.PI / 2, 0.5), 0.8);
-  }
+  b.cone(base + 0.3, radius * 0.34, height - base - 0.8, 6, scale(color, 0.7), 0.2);
+  b.cone(height - 1.15, radius * 0.24 + 0.12, 1.25, 7, color, 0.8);
 }
 
-/** Сосна: голый рыжий ствол и крона наверху. */
+/** Сосна: голый рыжий ствол и крона из объёмных комьев на сучьях. */
 function pine(b, far) {
   const h = 10;
-  b.tube([[0, -0.2, 0], [0.08, h * 0.45, 0.02], [0, h * 0.9, 0]], [0.27, 0.19, 0.05], far ? 4 : 7, PINE_BARK);
+  b.tube([[0, -0.2, 0], [0, 0.4, 0], [0.08, h * 0.45, 0.02], [0, h * 0.9, 0]], [0.38, 0.27, 0.19, 0.05], far ? 4 : 9, PINE_BARK);
   const clumps = far ? 3 : 11;
   for (let i = 0; i < clumps; i++) {
     const t = i / clumps;
     const a = i * 2.4;
-    const at = [Math.cos(a) * 0.9 * (1 - t), h * (0.66 + t * 0.34), Math.sin(a) * 0.9 * (1 - t)];
+    const spread = far ? 0.6 : 1.15;
+    const at = [Math.cos(a) * spread * (1 - t), h * (0.66 + t * 0.34), Math.sin(a) * spread * (1 - t)];
+    const size = (far ? 1.35 : 0.72) * (1 - t * 0.4);
+    if (!far) b.tube([[0, at[1] - 0.45, 0], at], [0.07, 0.03], 4, PINE_BARK, { sway: 0.2 });
+    const tone = scale(PINE, b.rnd(1.2, 1.55));
     if (far) {
-      for (const turn of [0, 1.57]) b.card(plus(at, [0, -0.9, 0]), [0, 2, 0], dir(turn), 2.8 * (1 - t * 0.4), 'leaves', PINE, dir(turn + 1.57, 0.7), 0.2);
+      b.blob(at, size, 0.55, tone, { layer: 'crown', rough: 0.3, sway: 0.3 });
       continue;
     }
-    b.tube([[0, at[1] - 0.45, 0], at], [0.07, 0.03], 4, PINE_BARK, { sway: 0.2 });
-    for (let k = 0; k < 3; k++) {
-      const turn = (k / 3) * Math.PI + i;
-      b.card(plus(at, [0, -0.6, 0]), [0, 1.35, 0], dir(turn), 1.7 * (1 - t * 0.35), 'leaves', scale(PINE, b.rnd(0.85, 1.12)), dir(turn + 1.57, 1), 0.6);
+    b.blob(at, size * 0.55, 0.55, scale(tone, 1.15), { layer: 'crown', rough: 0.3, sway: 0.3 });
+    // Объёмные лапки во все стороны вместо плоских картинок.
+    for (let k = 0; k < 4; k++) {
+      const turn = a + k * 1.57 + b.rnd(-0.3, 0.3);
+      b.bough(at, [at[0] + Math.cos(turn) * size * 1.7, at[1] + b.rnd(-0.25, 0.2), at[2] + Math.sin(turn) * size * 1.7], size * 1.15, tone, 0.6);
     }
-    b.card(at, dir(a, -0.15).map((v) => v * 1.25), dir(a + 1.57), 1.2, 'needles', PINE, dir(a, 1), 0.7);
   }
 }
 
-/** Крона из гроздей листьев вокруг точки. */
+/** Крона: объёмные комья листвы, а вокруг них редкие листья для рваного края. */
 function canopy(b, far, center, rx, ry, count, color, size) {
   for (let i = 0; i < count; i++) {
     const a = i * 2.399 + b.rnd(-0.3, 0.3);
@@ -85,18 +85,24 @@ function canopy(b, far, center, rx, ry, count, color, size) {
     const depth = b.rnd(0.55, 1);
     const at = [center[0] + Math.cos(a) * ring * rx * depth, center[1] + up * ry * depth, center[2] + Math.sin(a) * ring * rx * depth];
     const out = [Math.cos(a) * ring, up * 0.7 + 0.45, Math.sin(a) * ring];
-    const turns = far ? [a] : [a, a + 1.57];
-    for (const turn of turns) {
-      b.card([at[0], at[1] - size / 2, at[2]], [0, size, 0], dir(turn + 1.57), size, 'leaves', scale(color, b.rnd(0.82, 1.16)), out, far ? 0.2 : 0.7);
+    const tone = scale(color, b.rnd(0.85, 1.18));
+    if (far) {
+      b.blob(at, size * 0.43, 0.8, tone, { layer: 'crown', rough: 0.32, sway: 0.3 });
+      continue;
     }
-    if (!far) b.card([at[0] - size / 2, at[1], at[2]], [size, 0, 0], [0, 0, 1], size * 0.9, 'leaves', color, [0, 1, 0], 0.7);
+    // Небольшое плотное ядро даёт объём, а листья вокруг закрывают его грани.
+    b.blob(at, size * 0.22, 0.8, scale(tone, 1.15), { layer: 'crown', rough: 0.3, sway: 0.3 });
+    for (const turn of [a, a + 1.57]) {
+      b.card([at[0], at[1] - size / 2, at[2]], [0, size, 0], dir(turn + 1.57), size, 'leaves', tone, out, 0.7);
+    }
+    b.card([at[0] - size / 2, at[1] + size * 0.08, at[2]], [size, 0, 0], [0, 0, 1], size * 0.9, 'leaves', tone, [0, 1, 0], 0.7);
   }
 }
 
 /** Ветвистое дерево: ствол, сучья и крона. */
 function broad(b, far, { height, trunk, spread, clumps, color, bark = BARK, roots = 0 }) {
   const fork = height * 0.42;
-  b.tube([[0, -0.2, 0], [0.05, fork * 0.6, 0.03], [0, fork, 0]], [trunk * 1.35, trunk, trunk * 0.85], far ? 5 : 9, bark);
+  b.tube([[0, -0.2, 0], [0, 0.35, 0], [0.05, fork * 0.6, 0.03], [0, fork, 0]], [trunk * 1.6, trunk * 1.12, trunk, trunk * 0.85], far ? 5 : 10, bark);
   const limbs = far ? 0 : 5;
   for (let i = 0; i < limbs; i++) {
     const a = (i / limbs) * TAU + b.rnd(-0.4, 0.4);
@@ -107,12 +113,12 @@ function broad(b, far, { height, trunk, spread, clumps, color, bark = BARK, root
   }
   if (far) b.tube([[0, fork, 0], [0, height * 0.78, 0]], [trunk * 0.7, 0.05], 4, bark);
   else b.tube([[0, fork, 0], [0.1, height * 0.8, -0.05]], [trunk * 0.75, 0.04], 6, bark);
-  for (let i = 0; i < roots; i++) {
+  for (let i = 0; i < (far ? 0 : roots); i++) {
     const a = (i / roots) * TAU + 0.4;
     b.tube([[0, 0.55, 0], scale(dir(a), trunk * 2.2).map((v, n) => (n === 1 ? 0.14 : v)), scale(dir(a + 0.2), trunk * 4).map((v, n) => (n === 1 ? -0.08 : v))],
       [trunk * 0.55, trunk * 0.3, 0.04], 5, bark);
   }
-  canopy(b, far, [0, height * 0.73, 0], spread, height * 0.27, far ? 9 : clumps, color, far ? spread * 1.05 : spread * 0.72);
+  canopy(b, far, [0, height * 0.73, 0], spread * (far ? 0.75 : 1), height * 0.27, far ? 6 : clumps, color, far ? spread * 1.25 : spread * 0.82);
 }
 
 function birch(b, far) {
@@ -123,7 +129,7 @@ function birch(b, far) {
       b.tube([at, plus(at, scale(dir(i * 2.2, 0.7), 1.1))], [0.035, 0.01], 3, BIRCH, { sway: 0.4 });
     }
   }
-  canopy(b, far, [0, 5, 0], 1.4, 1.75, far ? 4 : 16, YOUNG, far ? 2.1 : 1.25);
+  canopy(b, far, [0, 5, 0], far ? 0.8 : 1.3, 1.75, far ? 4 : 16, YOUNG, far ? 2 : 1.2);
 }
 
 /** Неровный, изогнутый ствол. */
@@ -198,8 +204,8 @@ const MODELS = {
   spruceTall: (b, far) => spruce(b, far, { height: 11.5, radius: 2.3, tiers: 12, low: 0.28 }),
   spruceSmall: (b, far) => spruce(b, far, { height: 4.6, radius: 1.5, tiers: 7, color: rgb(0x5a8558) }),
   pine,
-  oak: (b, far) => broad(b, far, { height: 7.4, trunk: 0.27, spread: 2.5, clumps: 34, color: OAK }),
-  oldOak: (b, far) => broad(b, far, { height: 9, trunk: 0.58, spread: 3.3, clumps: 46, color: OLD, roots: 6 }),
+  oak: (b, far) => broad(b, far, { height: 7.4, trunk: 0.27, spread: 2.5, clumps: 22, color: OAK }),
+  oldOak: (b, far) => broad(b, far, { height: 9, trunk: 0.58, spread: 3.3, clumps: 21, color: OLD, roots: 6 }),
   birch,
   crooked,
   dry,

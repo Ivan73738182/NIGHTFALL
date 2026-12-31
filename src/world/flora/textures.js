@@ -107,6 +107,29 @@ export function foliageAtlas() {
   return { data: c.data, width: ATLAS, height: ATLAS };
 }
 
+/** Плотная хвоя и листва для объёмных крон: без прозрачности, повторяется без швов. */
+export function crownTexture(size = 128) {
+  const c = canvas(size, size);
+  const rnd = createRandom(31);
+  for (let i = 0; i < c.data.length; i += 4) c.data.set([150, 150, 150, 255], i);
+  for (let n = 0; n < 900; n++) {
+    let x = rnd(0, size);
+    let y = rnd(0, size);
+    const a = rnd(0, Math.PI * 2);
+    const shade = rnd(95, 255) | 0;
+    const long = rnd(4, 10);
+    for (let s = 0; s < long; s++) {
+      x += Math.cos(a);
+      y += Math.sin(a);
+      const px = ((x % size) + size) % size;
+      const py = ((y % size) + size) % size;
+      c.dot(px, py, shade, shade, shade);
+      c.dot((px + 1) % size, py, shade, shade, shade);
+    }
+  }
+  return { data: c.data, width: size, height: size };
+}
+
 /** Кора: вертикальные борозды и пятна. Повторяется по кругу ствола. */
 export function barkTexture(width = 64, height = 128) {
   const c = canvas(width, height);

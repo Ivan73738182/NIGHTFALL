@@ -2,7 +2,7 @@
 // заново наполняются тем, что сейчас видно. Формы и расстановка — в ./flora.
 import * as THREE from 'three';
 import { BIG, buildModel, KINDS } from './flora/models.js';
-import { barkTexture, foliageAtlas } from './flora/textures.js';
+import { barkTexture, crownTexture, foliageAtlas } from './flora/textures.js';
 import { visiblePlants } from './flora/view.js';
 
 /** Насколько надо сместиться или повернуться, чтобы перебрать лес заново. */
@@ -60,6 +60,7 @@ export function createForest() {
     wood: swaying(new THREE.MeshLambertMaterial({ map: texture(barkTexture(), true), vertexColors: true }), time, wind),
     leaves: swaying(new THREE.MeshLambertMaterial({ map: texture(foliageAtlas()), vertexColors: true, alphaTest: 0.4 }), time, wind),
     solid: swaying(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), time, wind),
+    crown: swaying(new THREE.MeshLambertMaterial({ map: texture(crownTexture(), true), vertexColors: true }), time, wind),
   };
 
   // Геометрии общие для всех экземпляров и строятся один раз.

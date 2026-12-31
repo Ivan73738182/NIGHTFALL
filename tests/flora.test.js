@@ -29,11 +29,29 @@ test('у каждого растения есть целая геометрия,
       assert.equal(part.sway.length, count);
       assert.ok(part.index.every((i) => i < count), kind);
     }
-    assert.ok(triangles(near) > 0 && triangles(near) < 900, `${kind}: ${triangles(near)}`);
+    assert.ok(triangles(near) > 0 && triangles(near) < 1000, `${kind}: ${triangles(near)}`);
     if (BIG.has(kind)) assert.ok(triangles(buildModel(kind, true)) < 200, `${kind} вдали`);
   }
   assert.ok(foliageAtlas().data.some((v) => v === 0));
   assert.equal(barkTexture().data.length, 64 * 128 * 4);
+});
+
+test('грани стволов и крон смотрят наружу, а не внутрь', () => {
+  for (const kind of KINDS) {
+    for (const [layer, part] of Object.entries(buildModel(kind))) {
+      if (layer === 'leaves') continue; // карточки видны с двух сторон
+      let inward = 0;
+      for (let i = 0; i < part.index.length; i += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => part.index[i + k]);
+        const at = (n) => part.position.slice(n * 3, n * 3 + 3);
+        const [u, v] = [b, c].map((n) => at(n).map((x, k) => x - at(a)[k]));
+        const face = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        const normal = [0, 1, 2].map((k) => part.normal[a * 3 + k] + part.normal[b * 3 + k] + part.normal[c * 3 + k]);
+        if (face.reduce((s, x, k) => s + x * normal[k], 0) < 0) inward += 1;
+      }
+      assert.ok(inward <= (part.index.length / 3) * 0.05, `${kind}/${layer}: ${inward} граней внутрь`);
+    }
+  }
 });
 
 test('лес расставлен одинаково при каждом обращении и не растёт в воде', () => {

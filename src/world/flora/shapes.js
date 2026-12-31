@@ -17,7 +17,7 @@ const part = () => ({ position: [], normal: [], uv: [], color: [], sway: [], ind
 /** Растение из трёх слоёв: кора, листва (по альфе) и сплошное (камни, срезы, грибы). */
 export function createBuilder(seed) {
   const rnd = createRandom(seed);
-  const parts = { wood: part(), leaves: part(), solid: part() };
+  const parts = { wood: part(), leaves: part(), solid: part(), crown: part() };
 
   function vertex(p, position, normal, u, v, color, sway) {
     p.position.push(...position);
@@ -52,7 +52,7 @@ export function createBuilder(seed) {
     for (let i = 0; i < rings.length - 1; i++) {
       for (let s = 0; s < sides; s++) {
         const [a, b, c, d] = [rings[i][s], rings[i][s + 1], rings[i + 1][s], rings[i + 1][s + 1]];
-        p.index.push(a, c, b, b, c, d);
+        p.index.push(a, b, c, b, d, c);
       }
     }
     if (cap) {
@@ -68,7 +68,7 @@ export function createBuilder(seed) {
         const n = add(mul(side, Math.cos(a)), mul(other, Math.sin(a)));
         rim.push(vertex(top, add(points[last], mul(n, radii[last])), dir, 0, 0, mul(cap, 0.75), 0));
       }
-      for (let s = 0; s < sides; s++) top.index.push(centre, rim[s + 1], rim[s]);
+      for (let s = 0; s < sides; s++) top.index.push(centre, rim[s], rim[s + 1]);
     }
   }
 
@@ -115,12 +115,63 @@ export function createBuilder(seed) {
     const moved = points.map((v) => mul(v, radius * (1 + rnd(-rough, rough))));
     const ids = moved.map((v, i) => vertex(
       p, [center[0] + v[0], center[1] + v[1] * squash, center[2] + v[2]], unit([v[0], v[1] / squash, v[2]]),
-      0.02, 0.02, mul(color, 0.8 + 0.2 * (points[i][1] + 1) * 0.5 + rnd(-0.08, 0.08)), sway,
+      // Крона берёт рисунок хвои по положению вершины; камням картинка не нужна.
+      layer === 'crown' ? (v[0] + v[2]) * 0.9 + center[0] : 0.02, layer === 'crown' ? v[1] * 1.1 + (v[0] - v[2]) * 0.4 : 0.02,
+      mul(color, (layer === 'crown' ? 1.05 : 0.8) + 0.2 * (points[i][1] + 1) * 0.5 + rnd(-0.08, 0.08)), sway,
     ));
     for (const [a, b, c] of faces) p.index.push(ids[a], ids[b], ids[c]);
   }
 
-  return { rnd, tube, card, blob, parts };
+  /** Грань объёмной кроны: своя нормаль, поэтому рёбра читаются как объём. */
+  function facet(a, b, c, color, sway) {
+    const p = parts.crown;
+    const n = unit(cross(sub(b, a), sub(c, a)));
+    const ids = [a, b, c].map((v, i) => vertex(p, v, n, (v[0] + v[2]) * 0.7, v[1] * 0.9 + (v[0] - v[2]) * 0.3, color[i], sway));
+    p.index.push(...ids);
+  }
+
+  /**
+   * Еловая лапа — настоящее объёмное тело: от ствола at к кончику tip,
+   * с гребнем сверху, брюшком снизу и боковыми краями.
+   */
+  function bough(at, tip, width, color, sway = 0.5) {
+    const along = sub(tip, at);
+    const side = mul(unit(cross(along, [0, 1, 0])), width / 2);
+    const middle = add(at, mul(along, 0.55));
+    const droop = [0, -width * 0.12, 0];
+    const left = add(sub(middle, side), droop);
+    const right = add(add(middle, side), droop);
+    const ridge = add(middle, [0, width * 0.24, 0]);
+    const belly = add(middle, [0, -width * 0.2, 0]);
+    const dark = mul(color, 0.55);
+    const mid = mul(color, 0.85);
+    const light = mul(color, 1.12);
+    facet(at, ridge, left, [dark, light, mid], sway);
+    facet(at, right, ridge, [dark, mid, light], sway);
+    facet(left, ridge, tip, [mid, light, light], sway);
+    facet(ridge, right, tip, [light, mid, light], sway);
+    facet(at, left, belly, [dark, mid, dark], sway);
+    facet(at, belly, right, [dark, dark, mid], sway);
+    facet(belly, left, tip, [dark, mid, mid], sway);
+    facet(right, belly, tip, [mid, dark, mid], sway);
+  }
+
+  /** Конус хвои с рваным краем: сердцевина ели и ярусы вдали. */
+  function cone(y, radius, height, sides, color, sway = 0.3) {
+    const rim = Array.from({ length: sides }, (_, i) => {
+      const a = (i / sides) * Math.PI * 2 + y;
+      const r = radius * (i % 2 ? 0.78 : 1.05);
+      return [Math.cos(a) * r, y + (i % 2 ? height * 0.08 : -height * 0.04), Math.sin(a) * r];
+    });
+    for (let i = 0; i < sides; i++) {
+      const a = rim[i];
+      const b = rim[(i + 1) % sides];
+      facet(a, [0, y + height, 0], b, [mul(color, 0.8), mul(color, 1.1), mul(color, 0.8)], sway);
+      facet(a, b, [0, y + height * 0.18, 0], [mul(color, 0.5), mul(color, 0.5), mul(color, 0.45)], sway);
+    }
+  }
+
+  return { rnd, tube, card, blob, bough, cone, parts };
 }
 
 export const triangles = (model) => Object.values(model).reduce((n, p) => n + p.index.length / 3, 0);
