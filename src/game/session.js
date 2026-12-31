@@ -13,6 +13,8 @@ import { armedWith, GUN, gunOf } from '../items/weapons.js';
 import { shotHit, strikeHit } from './melee.js';
 import { createMonster } from '../monster/brain.js';
 import { createNav, inSafeZone } from '../monster/nav.js';
+import { createRam } from '../monster/ram.js';
+import { RAM } from '../monster/ramconfig.js';
 import { lineOfSight } from '../monster/senses.js';
 import { createPlayer, stepPlayer } from '../player/physics.js';
 import { createVitals, damage, exert, makeNoise, NOISE, stepVitals, VITALS } from '../player/vitals.js';
@@ -42,6 +44,11 @@ export function createSession() {
   const items = createItemWorld();
   const monster = createMonster(world);
   const nav = createNav(world.boxes, world.groundAt, world.waterAt, world.trunks);
+  const ram = createRam(world, nav);
+  const ramWarned = new Set();
+  /** Кого машина не проезжает насквозь. */
+  const beasts = () => [monster, ram].filter((b) => b.state !== 'away')
+    .map((b) => ({ x: b.pos.x, z: b.pos.z, r: 0.5 }));
   // Вместе со стволами по соседству: в общем списке их нет.
   const nearby = (pos) => world.around?.(pos) ?? world.boxes;
   const players = new Map();
@@ -329,6 +336,15 @@ export function createSession() {
     return react;
   }
 
+  function strikeRam(p) {
+    const react = ram.strike();
+    if (!ramWarned.has(p.id)) {
+      ramWarned.add(p.id);
+      say('Барана не убить. Уходи с его пути', p.id);
+    }
+    return react;
+  }
+
   /** Сигнал: только водитель. Друзей зовёт, но и монстр слышит. */
   function honk(p) {
     if (seatOf(p) !== 0 || p.attackWait > 0) return;
@@ -344,12 +360,16 @@ export function createSession() {
     item.ammo -= 1;
     p.attackWait = GUN.cooldown * (p.remote ? 0.75 : 1);
     p.swing += 1;
-    const hit = shotHit(p.body, p.look.yaw, p.look.pitch, GUN.range, monster,
+    const aim = (beast) => shotHit(p.body, p.look.yaw, p.look.pitch, GUN.range, beast,
       (a, b) => world.between?.(a, b) ?? world.boxes, world.groundAt);
+    let hit = aim(monster);
+    const atRam = !hit && aim(ram) === 'monster';
+    if (atRam) hit = 'monster';
     // Выстрел слышно далеко — и монстру тоже.
     makeNoise(p.vitals, NOISE.shot);
     let react = null;
-    if (hit) react = strikeMonster(p);
+    if (atRam) react = strikeRam(p);
+    else if (hit) react = strikeMonster(p);
     else monster.hear({ ...p.body.pos }, NOISE.shot);
     emit('shot', { by: p.id, hit, react, at: chest(p) });
   }
@@ -364,8 +384,11 @@ export function createSession() {
     // Гостю пауза чуть короче: пакеты приходят неровно.
     p.attackWait = weapon.cooldown * (p.remote ? 0.75 : 1);
     p.swing += 1;
-    const hit = strikeHit(p.body, p.look.yaw, weapon.reach, monster, (a, b) => world.between?.(a, b) ?? world.boxes);
-    const react = hit === 'monster' ? strikeMonster(p) : null;
+    const reach = (beast) => strikeHit(p.body, p.look.yaw, weapon.reach, beast, (a, b) => world.between?.(a, b) ?? world.boxes);
+    let hit = reach(monster);
+    const atRam = hit !== 'monster' && reach(ram) === 'monster';
+    if (atRam) hit = 'monster';
+    const react = atRam ? strikeRam(p) : hit === 'monster' ? strikeMonster(p) : null;
     emit('swing', { by: p.id, hit, react, at: chest(p) });
     if (!hit) return;
     makeNoise(p.vitals, NOISE.door);
@@ -580,7 +603,7 @@ export function createSession() {
     const driver = everyone.find((p) => seatOf(p) === 0);
     const input = !driver ? {} : driver.remote ? driver.drive
       : { throttle: commands[driver.id]?.moveY ?? 0, steer: commands[driver.id]?.moveX ?? 0 };
-    car.update(dt, input, monster.state === 'away' ? [] : [{ x: monster.pos.x, z: monster.pos.z, r: 0.5 }]);
+    car.update(dt, input, beasts());
 
     for (const p of everyone) {
       if (!p.remote) stepLocal(p.id, commands[p.id] ?? IDLE, dt);
@@ -616,16 +639,25 @@ export function createSession() {
 
     const victim = action === 'hit' ? players.get(monster.focus) : null;
     // Разозлённый после рассвета валит с одного удара.
-    if (victim && damage(victim.vitals, monster.enraged ? VITALS.maxHealth : VITALS.hitDamage)) {
-      if (victim.vitals.state === 'downed') {
-        victim.inventory.held = null;
-        for (const item of victim.inventory.slots) if (item?.kind === 'torch') item.on = false;
-        emit('down', { to: victim.id });
-        if (seatOf(victim) >= 0) leaveCar(victim, true); // выпал из машины
-        for (const other of everyone) {
-          if (other !== victim) say('Союзник упал! У вас 2 минуты', other.id);
-        }
-      }
+    if (victim) hurt(victim, monster.enraged ? VITALS.maxHealth : VITALS.hitDamage);
+
+    const move = ram.update(targets, dt);
+    if (move) {
+      const kind = move.type ?? move;
+      emit('ram', { kind, at: { ...ram.pos } });
+      if (kind === 'hit') hurt(players.get(move.id), RAM.damage);
+    }
+  }
+
+  /** Удар зверя. Упавший роняет фонарик и выпадает из машины. */
+  function hurt(victim, amount) {
+    if (!victim || !damage(victim.vitals, amount) || victim.vitals.state !== 'downed') return;
+    victim.inventory.held = null;
+    for (const item of victim.inventory.slots) if (item?.kind === 'torch') item.on = false;
+    emit('down', { to: victim.id });
+    if (seatOf(victim) >= 0) leaveCar(victim, true);
+    for (const other of online()) {
+      if (other !== victim) say('Союзник упал! У вас 2 минуты', other.id);
     }
   }
 
@@ -667,6 +699,9 @@ export function createSession() {
         pos: monster.pos, yaw: monster.yaw, speed: monster.speed, state: monster.state,
         time: monster.time, enraged: monster.enraged, stagger: monster.stagger,
       },
+      ram: {
+        pos: ram.pos, yaw: ram.yaw, speed: ram.speed, state: ram.state, time: ram.time, stagger: ram.stagger,
+      },
       director: director.data,
       players: online().map((p) => ({
         id: p.id,
@@ -704,6 +739,9 @@ export function createSession() {
     Object.assign(monster.pos, snap.monster.pos);
     const { pos, ...rest } = snap.monster;
     Object.assign(monster, rest);
+    const { pos: ramPos, ...ramRest } = snap.ram;
+    Object.assign(ram.pos, ramPos);
+    Object.assign(ram, ramRest);
     Object.assign(director.data, snap.director);
     const present = new Set(snap.players.map((p) => p.id));
     for (const id of players.keys()) if (!present.has(id)) players.delete(id);
@@ -746,6 +784,8 @@ export function createSession() {
     home.reset();
     director.reset();
     monster.reset();
+    ram.reset();
+    ramWarned.clear();
     items.reset();
     CANISTERS.forEach((spot) => items.spawn('fuel', spot));
     scatterLoot(items, seed);
@@ -775,7 +815,7 @@ export function createSession() {
 
   return {
     weaponReady, reloadable, spare,
-    world, home, car, monster, director, items, players,
+    world, home, car, monster, ram, director, items, players,
     addPlayer, removePlayer, prompt, act, giveTarget, step, stepLocal, setRemote,
     snapshot, mirror, predict, drain, restart, clear, online, emit,
   };

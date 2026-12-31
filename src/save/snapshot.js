@@ -59,6 +59,7 @@ export function apply(game, save) {
   look.yaw = data.player.yaw;
   look.pitch = data.player.pitch;
   monster.restore(data.monster); // после часов и тихой ночи
+  game.ram?.reset(); // Барана не сохраняем: придёт заново
   return {
     inventory: data.inventory,
     vitals: { ...createVitals(), ...data.vitals },
@@ -69,7 +70,7 @@ export function apply(game, save) {
 /** Игрок сессии в виде, который понимают capture/apply. */
 export const playerGame = (session, p) => ({
   home: session.home, world: session.world, items: session.items, car: session.car,
-  monster: session.monster, director: session.director,
+  monster: session.monster, ram: session.ram, director: session.director,
   player: p.body, look: p.look, inventory: p.inventory, vitals: p.vitals,
 });
 

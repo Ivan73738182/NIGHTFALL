@@ -31,6 +31,7 @@ import { createInventoryUI } from './ui/inventory.js';
 import { benchNear } from './craft/recipes.js';
 import { createAmbience } from './audio/ambience.js';
 import { createMonsterModel } from './monster/model.js';
+import { createRamView } from './monster/ramview.js';
 import { createScene } from './world/scene.js';
 
 /** localStorage может быть недоступен — тогда игра работает без сохранений. */
@@ -52,7 +53,7 @@ const renderer = new THREE.WebGLRenderer({
 
 // Один мир на всю игру: сцена строится по нему, а состояние меняют соло, хост или гость.
 const session = createSession();
-const { world, home, car, monster, director, items } = session;
+const { world, home, car, monster, ram, director, items } = session;
 const {
   scene, update: updateScene, flash, refresh: refreshLight, setQuality,
 } = createScene(world, renderer, QUALITY[booted].liteModels);
@@ -69,6 +70,9 @@ const previous = { ...world.spawn };
 const smooth = { ...world.spawn };
 const monsterPrevious = { ...monster.pos };
 const monsterSmooth = { ...monster.pos };
+const ramView = createRamView(scene);
+const ramPrevious = { ...ram.pos };
+const ramSmooth = { ...ram.pos };
 const carPrevious = { ...car.state };
 const carSmooth = { ...car.state };
 const seatIndex = () => car.seatOf(self);
@@ -89,6 +93,8 @@ function snapViews() {
   Object.assign(smooth, me.body.pos);
   Object.assign(monsterPrevious, monster.pos);
   Object.assign(monsterSmooth, monster.pos);
+  Object.assign(ramPrevious, ram.pos);
+  Object.assign(ramSmooth, ram.pos);
   Object.assign(carPrevious, car.state);
   Object.assign(carSmooth, car.state);
   if (seatIndex() >= 0) {
@@ -296,6 +302,10 @@ function handle(events) {
     } else if (e.type === 'scare') {
       const side = camera.matrixWorld.elements; // первый столбец — «вправо»
       ambience.scare(e.kind, e.at, camera.position, { x: side[0], z: side[2] });
+    }
+    else if (e.type === 'ram') {
+      const side = camera.matrixWorld.elements;
+      ambience.ram(e.kind, e.at, camera.position, { x: side[0], z: side[2] });
     }
     else if (e.type === 'door') ambience.door(e.open);
     else if (e.type === 'craft') ambience.craft();
@@ -809,6 +819,7 @@ function renderMenu(now, dt) {
   }
   monsterModel.update({ state: 'away', yaw: 0 }, monster.pos, dt);
   monsterModel.silhouette(null, 0, me.body.pos, dt);
+  ramView.update({ state: 'away' }, ram.pos, dt);
   syncPrints(director.data.prints);
   carView.update(car.state, car.state, { dt });
   syncItems([], menuHome.data.docked);
@@ -897,6 +908,7 @@ function tick(command) {
     net.client.tick(TICK, drive);
     return;
   }
+  Object.assign(ramPrevious, ram.pos);
   Object.assign(monsterPrevious, monster.pos);
   Object.assign(carPrevious, car.state);
   session.step(TICK, { [self]: command });
@@ -947,6 +959,11 @@ renderer.setAnimationLoop((now) => {
   // Чужое у гостя берётся из буфера сети; свою машину за рулём считаем сами.
   const netMonster = guest ? netPose('monster') : null;
   const netCar = guest && !net.client.driving() ? netPose('car') : null;
+  const netRam = guest ? netPose('ram') : null;
+  for (const axis of ['x', 'y', 'z']) {
+    ramSmooth[axis] = netRam ? netRam[axis]
+      : guest ? ram.pos[axis] : ramPrevious[axis] + (ram.pos[axis] - ramPrevious[axis]) * a;
+  }
   for (const axis of ['x', 'y', 'z']) {
     monsterSmooth[axis] = netMonster ? netMonster[axis]
       : guest ? monster.pos[axis]
@@ -956,6 +973,7 @@ renderer.setAnimationLoop((now) => {
     carSmooth[key] = netCar ? netCar[key] : carPrevious[key] + (car.state[key] - carPrevious[key]) * a;
   }
   monsterModel.update(netMonster ? { ...monster, yaw: netMonster.yaw } : monster, monsterSmooth, dt);
+  ramView.update(netRam ? { ...ram, yaw: netRam.yaw } : ram, ramSmooth, dt);
   const spot = director.data.silhouette;
   monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, me.body.pos, dt);
   syncPrints(director.data.prints);

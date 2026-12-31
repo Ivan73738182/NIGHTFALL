@@ -471,6 +471,24 @@ export function createAmbience() {
       for (const g of [motor.out, motor.tyres.gain, motor.roof.gain]) g.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
     },
     /** Сигнал: два тона, слышно далеко. */
+    /** Баран: хриплое блеяние перед рывком, топот, удар. */
+    ram(kind, spot, listener, right) {
+      if (!ctx || ctx.state !== 'running' || voices > 10) return;
+      const out = at(spot, listener, right, 1.6);
+      if (kind === 'alert') {
+        // Дрожащее «бе-е-е»: короткие куски друг за другом.
+        for (let i = 0; i < 8; i++) {
+          const base = 190 - i * 9 + (i % 2) * 24;
+          tone({ type: 'sawtooth', from: base, to: base * 0.9, at: i * 0.09, length: 0.11, volume: 0.5, filter: 780, out });
+        }
+        for (const when of [0.85, 1.15]) burst({ at: when, length: 0.16, volume: 0.5, frequency: 1400, out });
+      } else if (kind === 'charge') {
+        for (let i = 0; i < 12; i++) burst({ at: i * 0.11 + (i % 2) * 0.03, length: 0.09, volume: 0.9, frequency: 260, out });
+      } else {
+        burst({ length: 0.35, volume: 1, frequency: 180, out });
+        tone({ type: 'sawtooth', from: 120, to: 50, length: 0.5, volume: 0.45, filter: 400, out });
+      }
+    },
     horn(spot, listener) {
       if (!ctx || ctx.state !== 'running') return;
       const distance = Math.hypot(spot.x - listener.x, spot.z - listener.z);

@@ -5,7 +5,7 @@ import { isColor, joinRoster } from '../player/colors.js';
 import { createDrivePredictor } from './drive.js';
 import { createStreams } from './interp.js';
 
-export const PROTOCOL = 14;
+export const PROTOCOL = 15;
 const STATE_EVERY = 1 / 20;
 const MOVE_EVERY = 1 / 30;
 const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit', 'craft', 'attack', 'reload', 'horn']);
@@ -143,8 +143,9 @@ export function createClient({ session, transport, id, color, on, now = clock })
 
   function record(ts) {
     const at = now();
-    const { monster, car } = session;
+    const { monster, ram, car } = session;
     streams.push('monster', ts, at, { ...monster.pos, yaw: monster.yaw });
+    streams.push('ram', ts, at, { ...ram.pos, yaw: ram.yaw });
     const { x, y, z, yaw } = car.state;
     if (!driving()) streams.push('car', ts, at, { x, y, z, yaw });
     for (const p of session.players.values()) {
@@ -192,9 +193,9 @@ export function createClient({ session, transport, id, color, on, now = clock })
     drive(dt, input) {
       const p = session.players.get(id);
       if (!ready || !p || !driving()) return;
-      const { monster } = session;
-      driver.step(dt, p.vitals.state === 'alive' ? input : { throttle: 0, steer: 0 },
-        monster.state === 'away' ? [] : [{ x: monster.pos.x, z: monster.pos.z, r: 0.5 }]);
+      const beasts = [session.monster, session.ram].filter((b) => b.state !== 'away')
+        .map((b) => ({ x: b.pos.x, z: b.pos.z, r: 0.5 }));
+      driver.step(dt, p.vitals.state === 'alive' ? input : { throttle: 0, steer: 0 }, beasts);
     },
     /** Отправить своё положение хосту. drive — команды руля. */
     tick(dt, drive) {
