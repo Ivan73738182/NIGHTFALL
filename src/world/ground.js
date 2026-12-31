@@ -5,7 +5,7 @@ import { CHUNK, planChunks } from './plan/chunks.js';
 import { noise, WATER_LEVEL, ZONES, zoneAt } from './plan/geography.js';
 import { roadAt } from './plan/roads.js';
 import { siteAt } from './plan/sites.js';
-import { distanceToPath, distanceToRoad, groundHeight } from './plan/terrain.js';
+import { distanceToPath, distanceToRoad, groundHeight, underHouse } from './plan/terrain.js';
 import { noiseTexture } from './textures.js';
 
 const PER_FRAME = 1; // сколько кусков строить за кадр, чтобы не было рывков
@@ -93,7 +93,9 @@ function landGeometry(minX, minZ, step) {
     let previous = null;
     for (let k = 0; k <= n; k++) {
       const low = vertex(...at(k), SKIRT);
-      if (previous !== null) {
+      // Под домом юбки нет: она свисала бы прямо в подвал.
+      const mid = (c) => (positions[top(k - 1) * 3 + c] + positions[top(k) * 3 + c]) / 2;
+      if (previous !== null && !underHouse(mid(0), mid(2))) {
         const a = top(k - 1);
         const b = top(k);
         index.push(a, previous, b, b, previous, low, a, b, previous, b, low, previous);

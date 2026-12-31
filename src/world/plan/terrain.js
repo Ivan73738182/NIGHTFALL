@@ -104,3 +104,6 @@ export function waterDepth(x, z) {
   if (deckAt(x, z) !== null) return 0; // на мосту сухо
   return Math.max(0, WATER_LEVEL - groundHeight(x, z));
 }
+
+/** Точка внутри дома или на самой его кромке: там ничего не должно уходить под пол. */
+export const underHouse = (x, z) => x > -8.2 && x < 8.2 && z > -20.2 && z < -7.8;

@@ -94,7 +94,7 @@ export function createScene(world, renderer, lite = false) {
       lamps.update(t, camera.position, camera.far, home);
       materials.lamp.color.setHex(on ? 0xffd9a0 : 0x3a3630);
       materials.green.color.setHex(on ? 0x3ddc7a : 0x4a1414);
-      fire.update(t, home.data.fuel);
+      fire.update(t, home.data.fuel, camera.position, home.data.weather === 'rain' || home.data.weather === 'storm');
       // Далеко от дома лампы и камин ничего не освещают, а считаются в каждом пикселе.
       if (lite) {
         const near = Math.hypot(x, z + 12) < HOUSE_LIGHT;

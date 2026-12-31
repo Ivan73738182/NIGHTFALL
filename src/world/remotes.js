@@ -78,6 +78,7 @@ export function createRemotes(scene) {
           seated: seat >= 0,
           downed,
           holding: Boolean(held),
+          pitch: net?.pitch ?? p.look.pitch,
         }, dt);
         if (held?.kind === 'torch' && held.on && p.id !== hidden && lit < lights.length) {
           const light = lights[lit];

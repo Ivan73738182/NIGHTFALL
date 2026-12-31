@@ -1,5 +1,6 @@
 // 3D-модели предметов. Геометрии и материалы общие на все копии.
 import * as THREE from 'three';
+import { pistolMesh } from './pistolshape.js';
 
 const geometry = {
   box: new THREE.BoxGeometry(1, 1, 1),
@@ -14,6 +15,17 @@ const colors = {
   steel: 0x4b535e, rubber: 0x23262c, lens: 0xfff0c0, jerry: 0x4f6b32,
   plank: 0x9a7248, iron: 0x7d8894, blue: 0x3f7fa8, rag: 0x8c7a9c, brass: 0xc29a3c,
 };
+
+let pistol = null;
+function pistolGeometry() {
+  if (pistol) return pistol;
+  const { positions, colors: shades } = pistolMesh();
+  pistol = new THREE.BufferGeometry();
+  pistol.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  pistol.setAttribute('color', new THREE.BufferAttribute(shades, 3));
+  pistol.computeVertexNormals();
+  return pistol;
+}
 
 /** material(color) задаёт вид: освещаемый в мире или свой для рук. */
 export function createItemModel(kind, material) {
@@ -67,11 +79,7 @@ export function createItemModel(kind, material) {
       add('grip', material(colors.steel), x, 0.125, 0, 0.35, 0.1, 0.35);
     }
   } else if (kind === 'pistol') {
-    add('box', material(colors.steel), 0, 0.09, -0.045, 0.042, 0.052, 0.2);
-    add('box', material(colors.iron), 0, 0.12, -0.045, 0.03, 0.008, 0.19);
-    add('box', material(colors.rubber), 0, 0.035, 0.035, 0.038, 0.105, 0.055).rotation.x = -0.25;
-    add('box', material(colors.steel), 0, 0.043, -0.02, 0.012, 0.008, 0.06);
-    add('box', material(colors.rubber), 0, 0.09, -0.148, 0.022, 0.022, 0.008);
+    group.add(new THREE.Mesh(pistolGeometry(), material(0xffffff, true)));
   } else if (kind === 'ammo') {
     add('box', material(colors.jerry), 0, 0.035, 0.02, 0.16, 0.07, 0.09);
     add('box', material(colors.cut), 0, 0.074, 0.02, 0.165, 0.008, 0.095);
@@ -102,12 +110,13 @@ export function createItemModel(kind, material) {
 
 const cache = new Map();
 /** Освещаемый материал для предметов, лежащих в мире. */
-export function worldMaterial(color) {
-  if (!cache.has(color)) {
+export function worldMaterial(color, painted = false) {
+  const key = painted ? 'painted' : color;
+  if (!cache.has(key)) {
     // Чуть светится, чтобы вещь можно было найти в темноте.
-    cache.set(color, new THREE.MeshLambertMaterial({
-      color, emissive: new THREE.Color(color).multiplyScalar(0.12),
+    cache.set(key, new THREE.MeshLambertMaterial({
+      color, vertexColors: painted, emissive: new THREE.Color(color).multiplyScalar(painted ? 0.05 : 0.12),
     }));
   }
-  return cache.get(color);
+  return cache.get(key);
 }

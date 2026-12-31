@@ -28,16 +28,28 @@ export function createHands(camera) {
     box(0x34465c, 0.062, 0.062, 0.2, 0.17), // рукав
   );
   arm.rotation.set(0.32, 0.3, 0);
+  // Пальцы на рукояти пистолета и указательный у спуска.
+  const fingers = new THREE.Group();
+  for (const [x, y, z, w, h, d] of [
+    [-0.017, 0.004, -0.028, 0.02, 0.011, 0.03], [-0.017, -0.008, -0.025, 0.02, 0.011, 0.03],
+    [-0.016, -0.02, -0.022, 0.018, 0.01, 0.028], [0.016, 0.022, -0.042, 0.008, 0.011, 0.038],
+    [-0.022, 0.028, -0.012, 0.012, 0.012, 0.036],
+  ]) {
+    const finger = box(0xc99470, w, h, d, z);
+    finger.position.set(x, y, z);
+    fingers.add(finger);
+  }
+  fingers.visible = false;
   const holder = new THREE.Group();
   holder.position.set(-0.004, 0.012, -0.028);
-  root.add(holder, arm);
+  root.add(holder, arm, fingers);
   camera.add(root);
 
   const models = {};
   const scales = {
     torch: 0.52, medkit: 0.34, wood: 0.34, fuel: 0.3,
     branch: 0.3, planks: 0.3, metal: 0.38, plastic: 0.42, cloth: 0.36, parts: 0.4, battery: 0.6,
-    club: 0.55, pipe: 0.5, axe: 0.52, pistol: 0.6, ammo: 0.45,
+    club: 0.55, pipe: 0.5, axe: 0.52, pistol: 0.74, ammo: 0.45,
   };
   const SWING = 0.38; // секунд на взмах
   let swinging = 0;
@@ -49,7 +61,7 @@ export function createHands(camera) {
     new THREE.OctahedronGeometry(0.035),
     new THREE.MeshBasicMaterial({ color: 0xffd27a }),
   );
-  flash.position.set(0, 0.09, -0.19);
+  flash.position.set(0, 0.094, -0.19);
   flash.scale.set(0.8, 0.8, 1.6);
   flash.visible = false;
   let shown = null;
@@ -65,10 +77,15 @@ export function createHands(camera) {
       holder.clear();
       if (kind) {
         if (!models[kind]) {
-          models[kind] = createItemModel(kind, (color) => material(color));
+          models[kind] = createItemModel(kind, (color, painted) => {
+            const mat = material(color);
+            mat.vertexColors = Boolean(painted);
+            return mat;
+          });
           models[kind].scale.setScalar(scales[kind]);
           if (kind === 'pistol') {
-            models[kind].position.set(0, -0.012, -0.022);
+            models[kind].position.set(-0.012, -0.012, -0.03);
+            models[kind].rotation.y = 0.14; // чуть боком, чтобы было видно затвор
             models[kind].add(flash);
           }
           // Оружие держим за рукоять, концом вверх.
@@ -80,6 +97,7 @@ export function createHands(camera) {
         holder.add(models[kind]);
       }
     }
+    fingers.visible = kind === 'pistol';
     root.visible = kind !== null;
     if (!kind) return;
     raise += (1 - raise) * (1 - Math.exp(-12 * dt));

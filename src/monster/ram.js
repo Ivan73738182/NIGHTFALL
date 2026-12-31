@@ -157,7 +157,10 @@ export function createRam(world, nav, seed = 11) {
         if (spot) put(spot);
         goal = null;
       }
-      const seen = cooldown ? null : notice(targets);
+      // Перезарядился — снова идёт на ту же жертву, даже если она сзади.
+      const again = targets.find((t) => t.id === prey && fair(t) &&
+        Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z) < RAM.noticeRange);
+      const seen = cooldown ? null : again ?? notice(targets);
       if (seen) {
         prey = seen.id;
         mark = { x: seen.pos.x, z: seen.pos.z };
@@ -201,7 +204,7 @@ export function createRam(world, nav, seed = 11) {
         if (hit) {
           prey = hit.id;
           mark = { x: hit.pos.x, z: hit.pos.z };
-          cooldown = RAM.cooldown + RAM.fleeTime;
+          cooldown = RAM.cooldown;
           setState('flee');
           return { type: 'hit', id: hit.id };
         }

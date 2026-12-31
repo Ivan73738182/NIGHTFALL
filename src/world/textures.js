@@ -19,7 +19,7 @@ export function noiseTexture({ size = 128, base = 190, spread = 55, planks = 0, 
     const y = rnd(0, size);
     const r = rnd(6, 28);
     const gradient = g.createRadialGradient(x, y, 0, x, y, r);
-    gradient.addColorStop(0, 'rgba(30,22,14,0.45)');
+    gradient.addColorStop(0, 'rgba(30,22,14,0.2)');
     gradient.addColorStop(1, 'rgba(30,22,14,0)');
     g.fillStyle = gradient;
     g.fillRect(x - r, y - r, r * 2, r * 2);

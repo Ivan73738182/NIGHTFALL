@@ -22,6 +22,7 @@ const HELD_SCALE = {
   branch: 1.1, planks: 1, metal: 1.2, plastic: 1.3, cloth: 1.15, parts: 1.25, battery: 1.5,
   club: 1.35, pipe: 1.3, axe: 1.3, pistol: 1.4, ammo: 1.3,
 }; // чуть крупнее, чтобы было видно
+const AIMED = new Set(['torch', 'pistol']);
 const HIP = -0.04; // в координатах модели: ступни −0.5, макушка 0.5
 const PIVOTS = {
   Torso: [0, HIP, 0],
@@ -189,6 +190,7 @@ export function createAvatar(scene, colorIndex = 0) {
     root.visible = wanted;
   }).catch((error) => console.error('Не удалось загрузить персонажа', error));
 
+  let pitch = 0;
   const holder = new THREE.Group(); // предмет в правой руке
   let held = null;
   let crouch = 0; // 0 стоит, 1 присел
@@ -212,7 +214,11 @@ export function createAvatar(scene, colorIndex = 0) {
       model.rotation.y = -Math.PI / 2; // носом вперёд
       model.scale.setScalar(HELD_SCALE[kind] / HEIGHT);
       if (kind === 'pistol') model.add(flash);
-      holder.position.set(GRIP[kind][0], GRIP[kind][1], 0.1);
+      if (AIMED.has(kind)) {
+        // Рука вытянута: вещь прямо в кулаке, нос смотрит туда же, куда игрок.
+        holder.position.set(0, -0.3, 0.07);
+        if (kind === 'pistol') model.position.set(0.027, -0.027, 0);
+      } else holder.position.set(GRIP[kind][0], GRIP[kind][1], 0.1);
       holder.add(model);
       joints.ArmR.add(holder);
     },
@@ -228,7 +234,7 @@ export function createAvatar(scene, colorIndex = 0) {
       wanted = on;
       root.visible = on && meshes.length > 0;
     },
-    /** state: { speed, crouching, seated, downed } */
+    /** state: { speed, crouching, seated, downed, holding, pitch } */
     update(state, dt) {
       if (!meshes.length) return;
       time += dt;
@@ -254,17 +260,28 @@ export function createAvatar(scene, colorIndex = 0) {
       swing = Math.max(0, swing - dt);
       const k2 = swing / 0.4;
       const gun = held === 'pistol' && !state.downed;
-      // Пистолет вытянут вперёд и подпрыгивает от выстрела, остальным замахиваются.
+      // Пистолет и фонарик держат на вытянутой руке, остальным замахиваются.
       flash.visible = gun && swing > 0.32;
-      if (gun) joints.ArmR.rotation.z = 1.35 + 0.45 * k2 * k2;
-      else joints.ArmR.rotation.z = swing ? 0.35 + 2.1 * k2 * k2 : p.armR;
-      // предмет держится ровно
-      holder.rotation.z = gun ? -joints.ArmR.rotation.z + 0.35 * k2 : swing ? 0 : -p.armR;
+      const aiming = AIMED.has(held) && !state.downed;
+      pitch += ((state.pitch ?? 0) - pitch) * (1 - Math.exp(-14 * dt));
+      if (aiming) {
+        // Корпус наклонён — руку поднимаем на столько же, чтобы целиться ровно.
+        const level = Math.PI / 2 + pitch + p.lean - (held === 'torch' ? 0.12 : 0);
+        joints.ArmR.rotation.z = Math.max(0.35, Math.min(2.75, level)) + (gun ? 0.4 * k2 * k2 : 0);
+        holder.rotation.z = pitch + p.lean - joints.ArmR.rotation.z + (gun ? 0.35 * k2 : 0);
+      } else {
+        joints.ArmR.rotation.z = swing ? 0.35 + 2.1 * k2 * k2 : p.armR;
+        holder.rotation.z = swing ? 0 : -p.armR; // предмет держится ровно
+      }
+      // Вторая рука поддерживает пистолет.
+      if (gun && !state.seated) joints.ArmL.rotation.z = joints.ArmR.rotation.z - 0.12;
+      joints.ArmL.rotation.y = gun && !state.seated ? -0.42 : 0;
+      joints.ArmR.rotation.y = gun ? 0.12 : 0;
       joints.LegL.rotation.z = p.legL;
       joints.LegR.rotation.z = p.legR;
       limbs.LegL?.bend([p.ankleL, -p.kneeL]);
       limbs.LegR?.bend([p.ankleR, -p.kneeR]);
-      limbs.ArmL?.bend([p.elbowL]);
+      limbs.ArmL?.bend([gun ? 0.15 : p.elbowL]);
       // Замах и пистолет — прямой рукой, предмет лежит в кисти.
       limbs.ArmR?.bend([gun || swing || held ? 0 : p.elbowR]);
     },
