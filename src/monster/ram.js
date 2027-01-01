@@ -137,8 +137,8 @@ export function createRam(world, nav, seed = 11) {
       wait -= dt;
       if (wait > 0 || !alive.length) return null;
       // Появляется в лесу поодаль, не на глазах.
-      const spot = around(alive[0].pos, 40, 55);
-      if (!spot || alive.some((t) => Math.hypot(t.pos.x - spot.x, t.pos.z - spot.z) < 30)) return null;
+      const spot = around(alive[0].pos, RAM.spawnFrom, RAM.spawnTo);
+      if (!spot || alive.some((t) => Math.hypot(t.pos.x - spot.x, t.pos.z - spot.z) < RAM.spawnClear)) return null;
       put(spot);
       goal = null;
       setState('roam');
@@ -153,7 +153,7 @@ export function createRam(world, nav, seed = 11) {
     if (m.state === 'roam') {
       // Все далеко — перебирается поближе.
       if (alive.length && alive.every((t) => Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z) > 90)) {
-        const spot = around(alive[0].pos, 40, 55);
+        const spot = around(alive[0].pos, RAM.spawnFrom, RAM.spawnTo);
         if (spot) put(spot);
         goal = null;
       }

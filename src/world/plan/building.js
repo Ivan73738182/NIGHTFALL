@@ -69,7 +69,7 @@ const firstFloor = [
   ...outer('x', 1, 0, UP, [pane(-6), pane(-3.4), doorOpening('front'), pane(3.4), pane(6)]),
   ...outer('x', -1, 0, UP, [doorOpening('back'), pane(3, 0.8), pane(6)]),
   ...outer('z', -1, 0, UP, [pane(-9.4, 1.2), pane(-13.8, 1.2), pane(-17.6)]),
-  ...outer('z', 1, 0, UP, [pane(-10.5), pane(-16.5)]),
+  ...outer('z', 1, 0, UP, []), // к гаражу окон нет
   ...wall('z', -1.5, -19.75, -8.25, FLOOR, CEIL - FLOOR, [doorOpening('living'), arch]),
   ...wall('z', 1.5, -19.75, -8.25, FLOOR, CEIL - FLOOR, [doorOpening('kitchen'), doorOpening('bath')]),
   ...wall('x', -15, -7.75, -1.6, FLOOR, CEIL - FLOOR),
@@ -81,7 +81,7 @@ const secondFloor = [
   ...outer('x', 1, UP, 3, [pane(-5.5), pane(-3), pane(0, 1.4), pane(3), pane(5.5)]),
   ...outer('x', -1, UP, 3, [pane(-4.5), pane(0, 1.2), pane(4.5)]),
   ...outer('z', -1, UP, 3, [pane(-9.5, 1.2), pane(-13.5, 1.2), pane(-17.6)]),
-  ...outer('z', 1, UP, 3, [pane(-10.5), pane(-17)]),
+  ...outer('z', 1, UP, 3, []),
   ...wall('z', -1.5, -19.75, -8.25, UP, 2.8, [doorOpening('bedroom1'), arch]),
   ...wall('z', 1.5, -19.75, -8.25, UP, 2.8, [doorOpening('bedroom2'), doorOpening('bedroom3')]),
   ...wall('x', -15, -7.75, -1.6, UP, 2.8),

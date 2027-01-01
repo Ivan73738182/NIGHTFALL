@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSession } from '../src/game/session.js';
 import { BUILDING } from '../src/world/plan/building.js';
-import { autoPan, CAMERAS, DESK, nearDesk, viewPoint } from '../src/world/plan/cameras.js';
+import { createHome } from '../src/home/state.js';
+import { autoPan, CAMERAS, DESK, nearDesk, nightFilter, nightVision, pcBars, viewPoint } from '../src/world/plan/cameras.js';
 import { FURNITURE } from '../src/world/plan/props.js';
 
 const distance = (b, p) => Math.hypot(...['x', 'y', 'z'].map((k) => Math.max(b.min[k] - p[k], 0, p[k] - b.max[k])));
@@ -65,13 +66,14 @@ test('за компьютер садится один, встаёт по кно�
   assert.ok(session.snapshot().players.find((p) => p.id === 'a').desk, 'друг видит, что сидит');
 
   const spent = (watching) => {
-    session.home.data.battery = 50;
+    session.home.data.pcBattery = 50;
     session.home.data.panels = false;
     a.desk = watching;
     for (let i = 0; i < 60; i++) session.step(1 / 60, {});
-    return 50 - session.home.data.battery;
+    return 50 - session.home.data.pcBattery;
   };
-  assert.ok(spent(true) > spent(false) + 0.05);
+  assert.ok(spent(true) > 0.2);
+  assert.equal(spent(false), 0);
   a.desk = true;
   session.act('a', { type: 'stand' });
   assert.ok(!a.desk);
@@ -87,4 +89,71 @@ test('упавший не остаётся за столом', () => {
   a.vitals.downLeft = 60;
   session.step(1 / 60, {});
   assert.ok(!a.desk);
+});
+
+const hours = (h, seconds, watching = false) => {
+  for (let i = 0; i < seconds * 10; i++) h.update(0.1, [], watching);
+};
+
+test('у компьютера свой аккумулятор: днём заряжается с панелями, камин и сеть дома ни при чём', () => {
+  const h = createHome();
+  h.setWeather('clear', 1e9);
+  Object.assign(h.data, { time: 10, pcBattery: 20, panels: true });
+  hours(h, 60);
+  assert.ok(h.data.pcBattery > 30, `${h.data.pcBattery}`);
+  Object.assign(h.data, { time: 23, pcBattery: 20, fuel: 300 });
+  hours(h, 30);
+  assert.equal(h.data.pcBattery, 20, 'ночью не заряжается, даже у огня');
+  // Домашний аккумулятор пуст, а камеры на своём — работают.
+  h.data.battery = 0;
+  assert.ok(!h.powered() && h.camerasOn());
+});
+
+test('разряженный компьютер выключается и включается, когда подзарядится', () => {
+  const h = createHome();
+  h.setWeather('clear', 1e9);
+  Object.assign(h.data, { time: 23, pcBattery: 1 });
+  hours(h, 10, true);
+  assert.equal(h.data.pcBattery, 0);
+  assert.ok(!h.camerasOn());
+  Object.assign(h.data, { time: 10, panels: true });
+  hours(h, 5, true);
+  assert.ok(!h.camerasOn(), 'не мигает на первых крохах заряда');
+  hours(h, 10, true);
+  assert.ok(h.camerasOn());
+});
+
+test('заряд показан полосами', () => {
+  assert.deepEqual([0, 1, 20, 21, 55, 100].map(pcBars), [0, 1, 1, 2, 3, 5]);
+});
+
+test('ночное видение включается и уходит плавно', () => {
+  assert.equal(nightVision(12), 0);
+  assert.equal(nightVision(23), 1);
+  assert.equal(nightVision(2), 1);
+  assert.equal(nightFilter(0), '');
+  assert.ok(nightFilter(1).includes('hue-rotate'));
+  let last = nightVision(0);
+  for (let t = 0; t < 24; t += 1 / 60) {
+    const now = nightVision(t);
+    assert.ok(Math.abs(now - last) < 0.02, `скачок в ${t.toFixed(2)}`);
+    last = now;
+  }
+});
+
+test('гость видит тот же заряд и поворот камеры, что и хозяин', () => {
+  const host = createSession();
+  host.clear();
+  host.addPlayer('a', 0);
+  const b = host.addPlayer('b', 1);
+  b.remote = true;
+  seatPlayer(host, 'b');
+  host.setRemote('b', { e: b.epoch, cam: { index: 3, angle: 0.4 } });
+  host.home.data.pcBattery = 37;
+  host.step(1 / 60, {});
+  const guest = createSession();
+  guest.mirror(host.snapshot(), 'a');
+  assert.deepEqual(guest.home.data.pan, { index: 3, angle: 0.4 });
+  assert.equal(Math.round(guest.home.data.pcBattery), 37);
+  assert.equal(guest.home.data.clock, host.home.data.clock);
 });

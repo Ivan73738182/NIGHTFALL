@@ -75,6 +75,9 @@ export function createDesktopControls(controls, surface, actions) {
     Digit2: () => actions.select(1),
     Digit3: () => actions.select(2),
     KeyN: () => actions.next(),
+    KeyZ: () => actions.radio('here'),
+    KeyX: () => actions.radio('help'),
+    KeyV: () => actions.radio('run'),
   };
 
   window.addEventListener('keydown', (e) => {

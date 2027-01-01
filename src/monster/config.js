@@ -1,4 +1,8 @@
+/** Середина участка. */
+export const HOME_CENTRE = { x: 0, z: -14 };
+
 export const MONSTER = {
+  leash: 34,         // дальше этого от дома большой монстр не уходит
   radius: 0.5,
   height: 2.2,
   eye: 2.0,

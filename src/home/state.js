@@ -12,6 +12,10 @@ export function createHome(seed = 2024) {
     outage: 0, strikeIn: null,
     fuel: 0, woodbox: HOME.boxLogs,
     docked: [], // фонарики на зарядной станции
+    pcBattery: HOME.pcStart, // свой аккумулятор компьютера и камер
+    pcDead: false,
+    pan: null,    // как повёрнута камера, за которой смотрят: { index, angle }
+    clock: 0,     // общие часы для поворота камер: у всех телефонов одинаковые
     fixedLamps: {}, // починенные уличные фонари
     braced: {},     // укреплённые двери
     flow: 0,    // % в секунду: плюс — заряжается, минус — расходуется
@@ -55,6 +59,7 @@ export function createHome(seed = 2024) {
   function update(dt, carried = [], watching = false) {
     const events = [];
     const before = data.time;
+    data.clock += dt;
     data.time = (data.time + dt / HOME.hourSeconds) % 24;
     // Утром начинается следующий цикл.
     if (before < HOME.dawn && data.time >= HOME.dawn) {
@@ -89,7 +94,6 @@ export function createHome(seed = 2024) {
     let flow = 0;
     if (data.panels && data.outage <= 0) flow += HOME.chargeRate * sunlight();
     if (powered()) flow -= HOME.lampDrain;
-    if (powered() && watching) flow -= HOME.cameraDrain;
     for (const torch of data.docked) {
       if (powered() && torch.charge < 100) {
         torch.charge = Math.min(100, torch.charge + HOME.torchCharge * dt);
@@ -101,6 +105,13 @@ export function createHome(seed = 2024) {
       torch.charge = Math.max(0, torch.charge - HOME.torchDrain * dt);
       if (torch.charge === 0) torch.on = false;
     }
+    // Компьютер: заряжается от тех же панелей, тратится только пока смотрят камеры. Камин ни при чём.
+    const feed = data.panels && data.outage <= 0 ? HOME.pcCharge * sunlight() : 0;
+    const used = watching && !data.pcDead ? HOME.pcDrain : 0;
+    data.pcBattery = Math.max(0, Math.min(100, data.pcBattery + (feed - used) * dt));
+    if (data.pcBattery === 0) data.pcDead = true;
+    else if (data.pcBattery >= HOME.pcWake) data.pcDead = false;
+
     const charge = data.battery;
     data.battery = Math.max(0, Math.min(100, charge + flow * dt));
     data.flow = (data.battery - charge) / dt;
@@ -119,6 +130,8 @@ export function createHome(seed = 2024) {
     },
     isNight: () => data.time >= HOME.nightStart || data.time < HOME.dawn, powered, sunlight, panelBlock, setWeather, blackout,
     burning: () => data.fuel > 0,
+    /** Есть ли ток у компьютера и камер. */
+    camerasOn: () => !data.pcDead && data.pcBattery > 0,
     /** 0…1 — насколько игрок согрет камином (только на первом этаже). */
     warmth(pos) {
       if (data.fuel <= 0 || Math.abs(pos.y - SPOTS.fireplace.y) > 1.2) return 0;

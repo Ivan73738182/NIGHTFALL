@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createNav } from '../src/monster/nav.js';
-import { createMonster } from '../src/monster/brain.js';
+import { createMonster, outside } from '../src/monster/brain.js';
+import { MONSTER } from '../src/monster/config.js';
+import { RAM } from '../src/monster/ramconfig.js';
 import { createPlayer, stepPlayer } from '../src/player/physics.js';
 import { createWorld } from '../src/world/collision.js';
 import { planChunks } from '../src/world/plan/chunks.js';
@@ -75,15 +77,23 @@ test('монстр строит путь вдали от дома и не лез
   assert.ok(long.length > 0, 'дальняя цель — идёт по частям');
 });
 
-test('монстр не остаётся у дома, когда игрок ушёл далеко', () => {
-  const m = createMonster(world);
+test('большой монстр сторожит только у дома и за границу не выходит', () => {
+  const m = createMonster({ ...world, hour: () => 23 });
   const target = {
     pos: { x: 180, y: groundHeight(180, 60), z: 60 }, vel: { x: 0, y: 0, z: 0 },
-    crouching: true, noise: 0, downed: false,
+    crouching: false, noise: 14, downed: false,
   };
-  m.update(target, 1 / 60);
-  const gap = Math.hypot(m.pos.x - 180, m.pos.z - 60);
-  assert.ok(gap > 30 && gap < 55, `расстояние ${gap}`);
+  for (let i = 0; i < 300 * 20; i++) {
+    // Жертва убегает всё дальше и шумит.
+    if (i % 2000 === 0) target.pos.x = i % 4000 ? 45 : 180;
+    m.update(target, 1 / 20);
+    assert.ok(!outside(m.pos.x, m.pos.z, 1.5), `ушёл на ${m.pos.x.toFixed(0)}, ${m.pos.z.toFixed(0)}`);
+  }
+});
+
+test('территории не пересекаются: баран не подходит туда, где ходит монстр', () => {
+  assert.ok(RAM.homeRadius - MONSTER.leash >= 5);
+  assert.ok(RAM.spawnFrom >= 55 && RAM.spawnClear >= 45);
 });
 
 test('куски земли: ближние подробные, дальние грубые, лишних нет', () => {

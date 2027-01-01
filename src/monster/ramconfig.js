@@ -1,4 +1,6 @@
 // Баран: бродит ночью по лесу, замирает, роет копытом и несётся по прямой. Неуязвим.
+import { HOME_CENTRE } from './config.js';
+
 export const RAM = {
   radius: 0.6,
   height: 2.0,
@@ -17,9 +19,12 @@ export const RAM = {
   fleeTime: 1.4,     // после удара чуть отбегает для нового разгона
   cooldown: 3,      // перезарядка между нападениями
   appearAfter: 40,   // секунд после начала ночи
-  homeRadius: 32,    // ближе к дому не подходит
+  homeRadius: 40,    // ближе к дому не подходит: у дома ходит большой монстр
+  spawnFrom: 55,     // появляется вдали от людей
+  spawnTo: 75,
+  spawnClear: 45,
   staggerTime: 0.8,
   staggerPause: 8,
 };
 
-export const HOME_CENTRE = { x: 0, z: -14 };
+export { HOME_CENTRE };

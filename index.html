@@ -41,6 +41,11 @@
     <button id="btn-light" class="btn" aria-label="Фонарик">
       <svg viewBox="0 0 24 24"><path d="M7 3h10l-1 6h-8zM8 9h8v12H8zM12 12v3"/></svg>
     </button>
+    <button id="btn-radio" class="btn" aria-label="Рация" hidden>
+      <svg viewBox="0 0 24 24"><path d="M8 8h8v13H8zM10 8V2.5M11 12h2M11 16h2M11 19h2"/></svg>
+    </button>
+    <div id="radio-menu" hidden></div>
+    <div id="marks" aria-live="polite"></div>
     <button id="btn-use" class="use" hidden></button>
     <div id="dash" hidden>
       <span id="dash-speed">0</span><small>км/ч</small>
@@ -52,8 +57,9 @@
     <button id="btn-exit" class="use" hidden>Выйти</button>
     <div id="cctv" hidden>
       <div class="screen"></div>
-      <div class="lost">НЕТ СИГНАЛА<small>нет электричества</small></div>
+      <div class="lost">НЕТ СИГНАЛА<small>аккумулятор компьютера разряжен</small></div>
       <header><i></i><span id="cctv-name"></span><time id="cctv-time"></time></header>
+      <div id="cctv-info"><b id="cctv-mode"></b><span id="cctv-battery" aria-label="Заряд компьютера"><i></i><i></i><i></i><i></i><i></i></span></div>
       <button id="cctv-prev" class="btn" aria-label="Предыдущая камера"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
       <button id="cctv-next" class="btn" aria-label="Следующая камера"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
       <button id="cctv-stand">Встать</button>

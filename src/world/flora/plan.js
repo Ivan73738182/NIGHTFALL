@@ -61,6 +61,9 @@ function item(kind, x, z, rot, scale, extra) {
   return { kind, x, z, y: groundHeight(x, z), rot, scale, ...extra };
 }
 
+// Боковые камни модели валуна: x, z, радиус, высота.
+const BOULDER_SIDES = [[1.05, 0.4, 0.55, 0.6], [-0.8, -0.7, 0.42, 0.42]];
+
 /** Коллизия ствола или лежащего бревна. */
 function withBox(o) {
   if (o.kind === 'fallen') {
@@ -70,6 +73,10 @@ function withBox(o) {
     const size = TRUNK[o.kind] * o.scale * 2;
     const tall = o.kind === 'stump' ? 0.5 * o.scale : o.kind === 'boulder' ? 1.2 * o.scale : 5;
     o.box = box(o.x, o.y - 0.6, o.z, size, 0.6 + tall, size);
+    // У валуна по бокам ещё два камня: они тоже твёрдые.
+    if (o.kind === 'boulder') o.more = BOULDER_SIDES.map(([dx, dz, r, h]) => box(
+      o.x + (dx * Math.cos(o.rot) + dz * Math.sin(o.rot)) * o.scale, o.y - 0.6,
+      o.z + (dz * Math.cos(o.rot) - dx * Math.sin(o.rot)) * o.scale, r * 1.7 * o.scale, 0.6 + h * o.scale, r * 1.7 * o.scale));
   }
   return o;
 }
@@ -208,6 +215,8 @@ export function cellPlants(i, j) {
       if (!kind && roll < at + ground.grass) kind = pick(ground.blades, which);
       // На площадках трава низкая и без кустов, чтобы было видно, что там стоит.
       const low = plot.distance < 1 && plot.site.grass;
+      // Камни твёрдые: у построек их нет, чтобы не загородить дверь.
+      if (kind === 'rock' && plot.distance < 3.5) kind = null;
       if (kind && !(low && kind !== 'tallGrass' && !GRASSY.has(kind))) {
         list.push(low ? item('grass', x, z, rot, scale * 0.55, { rank }) : item(kind, x, z, rot, scale, { rank }));
       }
@@ -218,16 +227,34 @@ export function cellPlants(i, j) {
   return list;
 }
 
-/** Коллизии стволов большого мира в прямоугольнике (участок у дома уже в world.boxes). */
+const pebbles = new Map();
+
+/** Камни среди травы: рисуются вместе с мелочью, но пройти сквозь них нельзя. */
+export function cellRocks(i, j) {
+  const key = keyOf(i, j);
+  let list = pebbles.get(key);
+  if (!list) {
+    list = cellPlants(i, j).filter((o) => o.kind === 'rock' && wild(o.x, o.z))
+      .map((o) => box(o.x, o.y - 0.4, o.z, 0.9 * o.scale, 0.4 + 0.52 * o.scale, 0.9 * o.scale));
+    pebbles.set(key, list);
+  }
+  return list;
+}
+
+/** Коллизии стволов и камней большого мира в прямоугольнике (участок у дома уже в world.boxes). */
 export function trunksIn(minX, minZ, maxX, maxZ) {
   const found = [];
   // Запас на самые широкие валуны и брёвна у края клетки.
   for (let i = cellOf(minX - 2.5); i <= cellOf(maxX + 2.5); i++) {
     for (let j = cellOf(minZ - 2.5); j <= cellOf(maxZ + 2.5); j++) {
-      for (const o of cellSolids(i, j)) {
-        const b = o.box;
+      const take = (b) => {
         if (b && b.max.x >= minX && b.min.x <= maxX && b.max.z >= minZ && b.min.z <= maxZ) found.push(b);
+      };
+      for (const o of cellSolids(i, j)) {
+        take(o.box);
+        o.more?.forEach(take);
       }
+      cellRocks(i, j).forEach(take);
     }
   }
   return found;

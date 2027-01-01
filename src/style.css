@@ -739,7 +739,39 @@ html, body {
 .watching #btn-crouch, .watching #btn-light, .watching #btn-attack, .watching #btn-reload, .watching #btn-use,
 .watching #quick, .watching #vitals { display: none; }
 #hud.watching #look-zone { width: 100%; }
-/* Ночью камеры снимают в инфракрасном: без цвета. */
-body:has(#hud.night-vision) #game { filter: grayscale(1) sepia(0.35) hue-rotate(60deg) contrast(1.1); }
+/* Режим картинки и заряд компьютера под названием камеры. */
+#cctv-info { position: absolute; top: calc(env(safe-area-inset-top) + 98px); left: 50%; transform: translateX(-50%); z-index: 1;
+  display: flex; align-items: center; gap: 12px; padding: 4px 12px; border-radius: 999px;
+  background: rgba(5, 12, 9, 0.72); font: 700 11px ui-monospace, monospace; letter-spacing: 0.12em; white-space: nowrap; }
+#cctv-battery { display: flex; gap: 2px; padding: 2px; border: 1px solid rgba(190, 255, 215, 0.5); border-radius: 3px; }
+#cctv-battery i { width: 6px; height: 11px; background: rgba(190, 255, 215, 0.14); }
+#cctv-battery i.on { background: #3ddc7a; }
+#cctv-battery.low i.on { background: #ff453a; }
+.watching #marks { display: none; }
 #cctv .btn { width: 64px; height: 64px; }
 #cctv .btn svg { width: 30px; height: 30px; }
+
+/* рация */
+#btn-radio { width: 58px; height: 58px; top: 16px; right: calc(env(safe-area-inset-right) + 94px); }
+#btn-radio[hidden] { display: none; }
+#hud.lan #team { right: calc(env(safe-area-inset-right) + 166px); }
+#radio-menu { position: absolute; top: 84px; right: calc(env(safe-area-inset-right) + 196px); display: grid; gap: 8px; z-index: 3; }
+#radio-menu[hidden] { display: none; }
+#radio-menu button { min-width: 128px; padding: 12px 18px; border-radius: 999px; border: 1px solid rgba(214, 224, 240, 0.45);
+  background: rgba(12, 16, 24, 0.85); color: #eef2fa; font: 600 15px system-ui, sans-serif; touch-action: none; }
+#radio-menu button:active { background: rgba(150, 30, 34, 0.65); }
+#hud.desktop #btn-radio { right: calc(env(safe-area-inset-right) + 24px); }
+#hud.desktop #radio-menu { right: calc(env(safe-area-inset-right) + 24px); }
+#hud.desktop.lan #team { right: calc(env(safe-area-inset-right) + 96px); }
+#marks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.mark { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 2px;
+  color: var(--tint); text-shadow: 0 1px 4px #000; font: 700 13px system-ui, sans-serif; white-space: nowrap; transition: opacity 0.9s; }
+.mark i { width: 14px; height: 14px; transform: rotate(45deg); border: 2px solid var(--tint);
+  background: rgba(8, 11, 18, 0.45); box-shadow: 0 0 8px var(--tint); animation: mark-pulse 1s ease-in-out infinite; }
+.mark.help i, .mark.run i { background: var(--tint); }
+.mark b { margin-top: 5px; }
+.mark span { font-weight: 500; font-size: 11px; color: #dbe3f2; }
+.mark.off { opacity: 0.75; }
+.mark.fade { opacity: 0; }
+@keyframes mark-pulse { 50% { transform: rotate(45deg) scale(1.35); } }
+.watching #btn-radio, .watching #radio-menu { display: none; }

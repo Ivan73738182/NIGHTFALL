@@ -45,7 +45,8 @@ export function visiblePlants({ eye, dir, cone, far, treeDetail, plantRange, gra
       if (d > plantRange || !seen(item, d, 1) || (!litter && LITTER.has(item.kind))) continue;
       // rank задан не у всего (участок у дома): тогда берём из положения.
       const rank = item.rank ?? Math.abs((item.x * 12.9898 + item.z * 78.233) % 1);
-      if (rank >= (BLADES.has(item.kind) ? grass : bushes)) continue;
+      // Камни твёрдые, поэтому их не прореживаем даже на слабых телефонах.
+      if (item.kind !== 'rock' && rank >= (BLADES.has(item.kind) ? grass : bushes)) continue;
       add(`${item.kind}|near`, item);
     }
   });

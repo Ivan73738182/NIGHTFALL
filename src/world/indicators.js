@@ -1,6 +1,7 @@
 // Живые индикаторы: заряд на аккумуляторах в подвале и огоньки зарядной станции.
 import * as THREE from 'three';
 import { SPOTS } from '../home/config.js';
+import { PC_BATTERY, pcBars } from './plan/cameras.js';
 
 export function createIndicators() {
   const group = new THREE.Group();
@@ -25,6 +26,11 @@ export function createIndicators() {
   const led = new THREE.BoxGeometry(0.03, 0.02, 0.03);
   const leds = [0, 1, 2, 3].map((i) => add(led, SPOTS.charger.x, 0.98, SPOTS.charger.z - 0.22 + i * 0.13));
 
+  // Полосы на аккумуляторе компьютера: без цифр.
+  const strip = new THREE.BoxGeometry(0.3, 0.072, 0.01);
+  const pc = Array.from({ length: PC_BATTERY.bars }, (_, i) =>
+    add(strip, PC_BATTERY.x, PC_BATTERY.y + 0.14 + i * 0.116, PC_BATTERY.z - 0.182));
+
   return {
     object: group,
     update(t, home) {
@@ -38,6 +44,12 @@ export function createIndicators() {
           else mesh.material = i < lit ? tone : mats.off;
         });
       }
+      const full = pcBars(d.pcBattery);
+      const color = full > 2 ? mats.green : full > 1 ? mats.yellow : mats.red;
+      pc.forEach((mesh, i) => {
+        // Разряжен совсем — мигает нижняя полоса.
+        mesh.material = d.pcDead ? (i === 0 && blink ? mats.red : mats.off) : i < full ? color : mats.off;
+      });
       leds.forEach((mesh, i) => {
         const torch = d.docked[i];
         if (!torch) mesh.material = mats.off;

@@ -17,7 +17,7 @@ function siege(kind, players, seconds) {
   session.world.wards = () => [];
   session.home.data.time = 23;
   const { monster } = session;
-  const spot = { x: 60, z: 60 };
+  const spot = { x: 0, z: 5 }; // на его территории у дома
   const team = Array.from({ length: players }, (_, i) => {
     const p = session.addPlayer(`p${i}`, 'white');
     p.inventory.slots[2] = session.items.create(kind);
@@ -103,7 +103,7 @@ test('выстрел в уходящего утром злит его, и игр
 
 test('первое попадание объясняет, что убить его нельзя', () => {
   const { session, team } = siege('pistol', 1, 0);
-  Object.assign(session.monster.pos, { x: 60, z: 66 - 8 });
+  Object.assign(session.monster.pos, { x: 0, z: 3 });
   const p = team[0];
   p.look.yaw = 0;
   session.monster.pos.y = p.body.pos.y;

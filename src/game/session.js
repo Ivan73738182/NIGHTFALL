@@ -4,6 +4,7 @@
 import { createCar, SEATS, toWorld } from '../car/car.js';
 import { benchNear, BRACEABLE, costText, craft, missing, RECIPES, REPAIRS, spend } from '../craft/recipes.js';
 import { createDirector } from '../events/director.js';
+import { lookPoint, RADIO, RADIO_PAUSE } from './radio.js';
 import { findInteraction } from '../home/interactions.js';
 import { DESK, nearDesk } from '../world/plan/cameras.js';
 import { createHome } from '../home/state.js';
@@ -17,6 +18,7 @@ import { createNav, inSafeZone } from '../monster/nav.js';
 import { createRam } from '../monster/ram.js';
 import { RAM } from '../monster/ramconfig.js';
 import { lineOfSight } from '../monster/senses.js';
+import { BODY, separate } from '../player/bodies.js';
 import { createPlayer, playerHeight, stepPlayer } from '../player/physics.js';
 import { pushOut } from '../world/unstuck.js';
 import { PLAYER } from '../config.js';
@@ -80,7 +82,9 @@ export function createSession() {
       ack: 0, // номер последнего выполненного действия гостя
       swing: 0, // счётчик ударов: по нему другие телефоны играют замах
       attackWait: 0,
+      radioWait: 0, // пауза между сигналами по рации
       desk: false, // сидит за компьютером
+      pan: null,   // поворот камеры, за которой смотрит
     };
   }
 
@@ -389,6 +393,23 @@ export function createSession() {
     monster.hear({ x: at.x, y: car.state.y, z: at.z }, NOISE.horn);
   }
 
+  /** Сигнал по рации: все видят, кто зовёт и куда он смотрит. Лежачий тоже может позвать. */
+  function radio(id, msg) {
+    const p = players.get(id);
+    if (!p?.online || p.vitals.state === 'dead' || !Object.hasOwn(RADIO, msg) || p.radioWait > 0) return;
+    p.radioWait = RADIO_PAUSE;
+    const seat = seatOf(p);
+    const height = seat >= 0 ? 1.2 : p.vitals.state === 'downed' ? 0.35
+      : p.body.crouching ? PLAYER.crouchEye : PLAYER.standEye;
+    const eye = { x: p.body.pos.x, y: p.body.pos.y + height, z: p.body.pos.z };
+    const between = (a, b) => world.between?.(a, b) ?? world.boxes;
+    // «Ко мне» и «Помоги» показывают на самого зовущего, «Бежим» — на то, что он видит.
+    const point = msg === 'run'
+      ? lookPoint(eye, gaze(p), p.look.pitch, between, world.groundAt)
+      : { x: p.body.pos.x, y: p.body.pos.y + 1.5, z: p.body.pos.z };
+    emit('radio', { by: p.id, msg, color: p.color, point });
+  }
+
   function shoot(p, item) {
     if (item.ammo <= 0) return;
     item.ammo -= 1;
@@ -437,6 +458,7 @@ export function createSession() {
    * Действие игрока. { type: 'use', key } | 'torch' | 'select' | 'move' | 'drop' | 'give' | 'exit' | 'craft' | 'attack' | 'reload' | 'horn'
    */
   function act(id, action) {
+    if (action.type === 'radio') return radio(id, action.msg);
     const p = players.get(id);
     if (!p?.online || p.vitals.state !== 'alive') return;
     const seat = seatOf(p);
@@ -540,6 +562,19 @@ export function createSession() {
     }
   }
 
+  /** Кто стоит на пути: другие игроки на ногах и звери. */
+  function bodiesNear(self) {
+    const list = [];
+    for (const o of players.values()) {
+      if (o === self || !o.online || o.desk || o.vitals.state !== 'alive' || seatOf(o) >= 0) continue;
+      list.push({ x: o.body.pos.x, y: o.body.pos.y, z: o.body.pos.z, min: BODY.player });
+    }
+    for (const [beast, min] of [[monster, BODY.monster], [ram, BODY.ram]]) {
+      if (beast.state !== 'away') list.push({ x: beast.pos.x, y: beast.pos.y, z: beast.pos.z, min });
+    }
+    return list;
+  }
+
   /** Движение, выносливость и шум своего персонажа. */
   function stepLocal(id, command, dt) {
     const p = players.get(id);
@@ -562,7 +597,9 @@ export function createSession() {
       // Наехала машина или оказался внутри дерева — сначала выталкиваем.
       const around = nearby(p.body.pos);
       const pushed = pushOut(p.body.pos, PLAYER.halfWidth, playerHeight(p.body), around, world.groundAt);
-      stepPlayer(p.body, slowed, dt, pushed ? nearby(p.body.pos) : around, world.groundAt);
+      const solid = pushed ? nearby(p.body.pos) : around;
+      stepPlayer(p.body, slowed, dt, solid, world.groundAt);
+      if (p.vitals.state === 'alive') separate(p.body.pos, bodiesNear(p), PLAYER.halfWidth, playerHeight(p.body), solid);
     }
   }
 
@@ -581,6 +618,9 @@ export function createSession() {
       p.look.yaw = m.yaw;
       p.look.pitch = m.pitch;
     }
+    const cam = m.cam;
+    p.pan = p.desk && Number.isInteger(cam?.index) && Number.isFinite(cam.angle)
+      ? { index: cam.index, angle: cam.angle } : null;
     const axis = (v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
     p.drive = { throttle: axis(m.drive?.throttle), steer: axis(m.drive?.steer) };
   }
@@ -635,7 +675,9 @@ export function createSession() {
     const torches = everyone.flatMap((p) => p.inventory.slots.filter((i) => i?.kind === 'torch'));
     // Упавшего сбрасывает со стула.
     for (const p of everyone) if (p.desk && p.vitals.state !== 'alive') leaveDesk(p);
-    for (const type of home.update(dt, torches, everyone.some((p) => p.desk))) {
+    const watcher = everyone.find((p) => p.desk);
+    home.data.pan = watcher?.pan ?? null;
+    for (const type of home.update(dt, torches, Boolean(watcher))) {
       if (type === 'thunder') emit('thunder');
       else emit('home', { name: type });
       // Каждое утро в гараже появляется канистра, если запас кончился.
@@ -653,6 +695,7 @@ export function createSession() {
     car.update(dt, input, beasts());
 
     for (const p of everyone) {
+      p.radioWait = Math.max(0, (p.radioWait ?? 0) - dt);
       if (!p.remote) stepLocal(p.id, commands[p.id] ?? IDLE, dt);
       else {
         // Гость: таймеры здоровья и шум считаем здесь.

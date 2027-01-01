@@ -29,6 +29,28 @@ export function viewPoint(camera, yaw, out = {}) {
   return out;
 }
 
+/**
+ * Насколько включено ночное видение: 0 — цветная картинка, 1 — ночная.
+ * Вечером нарастает за час (20–21), на рассвете так же плавно уходит (5:30–6:30).
+ */
+export function nightVision(time) {
+  const ramp = (v) => Math.max(0, Math.min(1, v));
+  if (time >= 12) return ramp(time - 20);
+  return ramp(6.5 - time);
+}
+
+/** Фильтр картинки: зелёный, но без засветки и сплошной заливки. */
+export function nightFilter(level) {
+  if (level <= 0) return '';
+  const v = (from, to) => (from + (to - from) * level).toFixed(2);
+  return `grayscale(${v(0, 1)}) sepia(${v(0, 0.75)}) hue-rotate(${Math.round(65 * level)}deg)`
+    + ` saturate(${v(1, 1.35)}) brightness(${v(1, 1.08)}) contrast(${v(1, 1.08)})`;
+}
+
+/** Аккумулятор компьютера: где стоит и сколько полос. */
+export const PC_BATTERY = { x: 5.7, y: 3.2, z: -8.55, bars: 5 };
+export const pcBars = (charge) => Math.ceil(charge / (100 / PC_BATTERY.bars));
+
 /** Компьютер на столе в кабинете: где сидеть, где встать, где монитор. */
 export const DESK = {
   seat: { x: 6.8, y: 3.212, z: -9.78 },

@@ -6,15 +6,24 @@
 import { createRandom } from '../world/plan/random.js';
 import { HALF_SIZE } from '../world/plan/terrain.js';
 
-const HOME_RANGE = 27; // метров: пока люди дома, он бродит вокруг участка
-const LOST_PREY = 90; // дальше этого он переносится ближе к добыче
-import { CIRCUIT, LAIR, MONSTER, WINDOWS } from './config.js';
-import { shelterAt } from '../world/plan/sites.js';
+const HOME_RANGE = 27; // метров: патруль вокруг участка
+import { CIRCUIT, HOME_CENTRE, LAIR, MONSTER, WINDOWS } from './config.js';
 import { createNav, inSafeZone } from './nav.js';
 import { createIndoor, ENTRIES, inArea, LEVELS, levelOf, ROOMS, stairY } from './indoor.js';
 import { hears, lineOfSight, sense } from './senses.js';
 
 export const MONSTER_SPAWN = LAIR;
+
+const fromHome = (x, z) => Math.hypot(x - HOME_CENTRE.x, z - HOME_CENTRE.z);
+/** Вне своей территории. */
+export const outside = (x, z, margin = 0) => fromHome(x, z) > MONSTER.leash + margin;
+/** Та же точка, а дальняя — прижата к границе территории. */
+function leashed(p) {
+  const d = fromHome(p.x, p.z);
+  if (d <= MONSTER.leash - 0.5) return p;
+  const k = (MONSTER.leash - 0.5) / d;
+  return { ...p, x: HOME_CENTRE.x + (p.x - HOME_CENTRE.x) * k, z: HOME_CENTRE.z + (p.z - HOME_CENTRE.z) * k };
+}
 
 export function createMonster(world, seed = 5) {
   const nav = createNav(world.boxes, world.groundAt, world.waterAt, world.trunks);
@@ -55,7 +64,6 @@ export function createMonster(world, seed = 5) {
   let idle = 0;
   let provoke = 0;
   let circuit = 0;
-  let prey = null;       // где сейчас тот, на кого он охотится (для обхода на большой карте)
   let bored = 0;          // насмотрелся в окна
   let recover = 0;
   let landed = false;
@@ -69,7 +77,7 @@ export function createMonster(world, seed = 5) {
   let lure = 0;       // сколько люди сидят в темноте
   let rest = 0;       // передышка между вылазками
   let banging = 0;
-  let outside = 0;
+  let away = 0;      // сколько добыча уже вне дома
   let braceLeft = 0;  // пока не прошло, новый удар не сбивает
 
   function setState(state) {
@@ -80,7 +88,8 @@ export function createMonster(world, seed = 5) {
   }
 
   function place(point) {
-    const spot = nav.nearestFree(point.x, point.z);
+    const inside = leashed(point);
+    const spot = nav.nearestFree(inside.x, inside.z);
     Object.assign(m.pos, { x: spot.x, z: spot.z, y: world.groundAt(spot.x, spot.z) });
   }
 
@@ -91,7 +100,7 @@ export function createMonster(world, seed = 5) {
     m.enraged = false;
     m.stagger = braceLeft = 0;
     notice = unseen = provoke = recover = watched = bored = 0;
-    lure = rest = banging = outside = silent = sniff = 0;
+    lure = rest = banging = away = silent = sniff = 0;
     level = 1;
     route = [];
     grace = MONSTER.spawnGrace;
@@ -145,9 +154,9 @@ export function createMonster(world, seed = 5) {
     for (let i = 0; i < 40; i++) {
       const x = cx + rnd(-radius, radius);
       const z = cz + rnd(-radius, radius);
-      if (nav.isFreeAt(x, z)) return { x, z };
+      if (!outside(x, z) && nav.isFreeAt(x, z)) return { x, z };
     }
-    return nav.nearestFree(cx, cz);
+    return nav.nearestFree(leashed({ x: cx, z: cz }).x, leashed({ x: cx, z: cz }).z);
   }
 
   /** Место перед окном снаружи. */
@@ -177,7 +186,9 @@ export function createMonster(world, seed = 5) {
       const step = Math.min(d, left);
       const x = m.pos.x + (dx / d) * step;
       const z = m.pos.z + (dz / d) * step;
-      if (!nav.isFreeAt(x, z) || intoWard(x, z) || intoCar(x, z)) {
+      // За границу территории не выходит; вернуться в неё может всегда.
+      const leaving = outside(x, z) && fromHome(x, z) > fromHome(m.pos.x, m.pos.z);
+      if (leaving || !nav.isFreeAt(x, z) || intoWard(x, z) || intoCar(x, z)) {
         path = [];
         break;
       }
@@ -195,7 +206,7 @@ export function createMonster(world, seed = 5) {
   /** Путь считается от центра своей клетки: сначала шагаем в него, чтобы не цеплять углы. */
   const goTo = (point) => {
     const own = nav.nearestFree(m.pos.x, m.pos.z);
-    path = nav.findPath(m.pos, point);
+    path = nav.findPath(m.pos, leashed(point));
     if (own && path.length) path.unshift(own);
   };
   const distanceTo = (p) => Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
@@ -266,31 +277,11 @@ export function createMonster(world, seed = 5) {
     if (roll < windows) {
       watch = WINDOWS[Math.floor(rnd() * WINDOWS.length)];
       goTo(windowSpot(watch));
-    } else if (roll < windows + 0.25) {
+    } else if (roll < windows + 0.35) {
       // Обход дома: следующая точка по кругу.
       circuit = (circuit + 1) % CIRCUIT.length;
       goTo(CIRCUIT[circuit]);
-    } else if (prey && Math.hypot(prey.x, prey.z) > 45) goTo(randomPoint(prey.x, prey.z, 25));
-    else goTo(randomPoint(0, 0, HOME_RANGE));
-  }
-
-  const inWorld = (p) => Math.abs(p.x) < HALF_SIZE && Math.abs(p.z) < HALF_SIZE;
-
-  /** Игроки ушли очень далеко — появляется поблизости, но вне видимости. */
-  function followFar(target) {
-    if (m.state !== 'patrol' || target.downed || !prey) return;
-    if (distanceTo(target.pos) <= LOST_PREY || inSafeZone(target.pos.x, target.pos.z)) return;
-    for (let i = 0; i < 20; i++) {
-      const angle = rnd(0, Math.PI * 2);
-      const range = rnd(38, 48);
-      const x = target.pos.x + Math.sin(angle) * range;
-      const z = target.pos.z + Math.cos(angle) * range;
-      if (!nav.isFreeAt(x, z) || inSafeZone(x, z, 4) || shelterAt(x, z)) continue;
-      place({ x, z });
-      path = [];
-      grace = MONSTER.spawnGrace;
-      return;
-    }
+    } else goTo(randomPoint(HOME_CENTRE.x, HOME_CENTRE.z, HOME_RANGE));
   }
 
   // ——— Дом без света ———
@@ -301,7 +292,7 @@ export function createMonster(world, seed = 5) {
   function startRaid(point) {
     setState('raid');
     route = [];
-    silent = sniff = banging = outside = lure = 0;
+    silent = sniff = banging = away = lure = 0;
     level = 1;
     lastKnown = point ? { x: point.x, y: point.y ?? 0, z: point.z } : null;
     watch = null;
@@ -406,7 +397,7 @@ export function createMonster(world, seed = 5) {
     }
     const sensed = !target.downed && (s.seen || s.heard);
     silent = sensed ? 0 : silent + dt;
-    outside = inside || target.downed ? 0 : outside + dt;
+    away = inside || target.downed ? 0 : away + dt;
     if (sensed) {
       remember(target.pos);
       // Добыча выскочила на улицу и он сам уже не в доме — обычная погоня.
@@ -421,7 +412,7 @@ export function createMonster(world, seed = 5) {
       dropRoute();
       return null;
     }
-    if (silent > MONSTER.raidGiveUp || (outside > 6 && silent > 6)) {
+    if (silent > MONSTER.raidGiveUp || (away > 6 && silent > 6)) {
       leave();
       return null;
     }
@@ -477,6 +468,7 @@ export function createMonster(world, seed = 5) {
     for (const t of targets) {
       let score = Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z);
       if (t.downed) score += 1000;
+      else if (outside(t.pos.x, t.pos.z, MONSTER.attackRange)) score += 500;
       else if (m.state !== 'return' && m.state !== 'away') {
         const s = sense(m, t, inWay(m.pos, t.pos), lamps, m.state === 'raid');
         // В темноте те, кто дома, для него как на ладони.
@@ -497,7 +489,6 @@ export function createMonster(world, seed = 5) {
   m.update = (input, dt) => {
     const target = Array.isArray(input) ? choose(input) : input;
     m.focus = target.id ?? null;
-    prey = inWorld(target.pos) ? target.pos : null;
     let event = null;
     m.speed = 0;
     braceLeft = Math.max(0, braceLeft - dt);
@@ -528,7 +519,9 @@ export function createMonster(world, seed = 5) {
       provoke = notice = 0;
     }
 
-    const s = grace > 0
+    // Ушедшие за границу его не занимают: ни видом, ни шумом.
+    const gone = outside(target.pos.x, target.pos.z, MONSTER.attackRange);
+    const s = grace > 0 || gone
       ? { seen: false, heard: false, indoors: false, distance: Infinity }
       : sense(m, target, inWay(m.pos, target.pos), world.lamps?.() ?? false, m.state === 'raid' || (m.state === 'attack' && darkHouse()));
 
@@ -556,7 +549,6 @@ export function createMonster(world, seed = 5) {
 
     if (m.state !== 'raid' && m.state !== 'leave' && !(m.state === 'attack' && inSafeZone(m.pos.x, m.pos.z))) {
       if (retreat(dt)) return event;
-      followFar(target);
     }
 
     // После удачного удара замирает: у игрока есть шанс убежать.

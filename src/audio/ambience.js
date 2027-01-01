@@ -489,6 +489,15 @@ export function createAmbience() {
         tone({ type: 'sawtooth', from: 120, to: 50, length: 0.5, volume: 0.45, filter: 400, out });
       }
     },
+    /** Рация: два коротких писка и щелчок эфира. */
+    radio(msg) {
+      if (!ctx || ctx.state !== 'running') return;
+      burst({ length: 0.07, volume: 0.18, frequency: 2600, type: 'highpass' });
+      const high = msg === 'help' ? 1175 : 988;
+      for (const [at, from] of [[0.07, high], [0.19, msg === 'run' ? high * 1.25 : high * 0.75]]) {
+        tone({ type: 'square', from, at, length: 0.09, volume: 0.07, filter: 2400 });
+      }
+    },
     horn(spot, listener) {
       if (!ctx || ctx.state !== 'running') return;
       const distance = Math.hypot(spot.x - listener.x, spot.z - listener.z);

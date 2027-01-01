@@ -5,10 +5,10 @@ import { isColor, joinRoster } from '../player/colors.js';
 import { createDrivePredictor } from './drive.js';
 import { createStreams } from './interp.js';
 
-export const PROTOCOL = 16;
+export const PROTOCOL = 17;
 const STATE_EVERY = 1 / 20;
 const MOVE_EVERY = 1 / 30;
-const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit', 'craft', 'attack', 'reload', 'horn', 'stand']);
+const ACTIONS = new Set(['use', 'torch', 'select', 'move', 'drop', 'give', 'exit', 'craft', 'attack', 'reload', 'horn', 'stand', 'radio']);
 
 const parse = (text) => {
   try {
@@ -212,7 +212,7 @@ export function createClient({ session, transport, id, color, on, now = clock })
       const { body, look, epoch } = p;
       send({
         t: 'move', ts: sim, e: epoch, pos: body.pos, vel: body.vel, c: body.crouching, g: body.onGround,
-        yaw: look.yaw, pitch: look.pitch, drive,
+        yaw: look.yaw, pitch: look.pitch, drive, cam: p.pan,
       });
     },
     act(action) {

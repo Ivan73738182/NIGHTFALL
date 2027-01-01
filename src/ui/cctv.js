@@ -1,14 +1,22 @@
 // Экран компьютера: картинка с камер, переключение и «Встать».
-import { autoPan, CAMERAS, clampPan, viewPoint } from '../world/plan/cameras.js';
+import { autoPan, CAMERAS, clampPan, nightFilter, pcBars, viewPoint } from '../world/plan/cameras.js';
 
 const HOLD = 4; // секунд после поворота пальцем камера не уезжает сама
 
-/** actions: { stand() } */
-export function createCctv(hud, actions) {
+/** actions: { stand() }. screen — холст игры: на него ложится фильтр ночного видения. */
+export function createCctv(hud, actions, screen) {
   const $ = (s) => hud.querySelector(s);
   const panel = $('#cctv');
   const label = $('#cctv-name');
   const clock = $('#cctv-time');
+  const mode = $('#cctv-mode');
+  const battery = $('#cctv-battery');
+  let filter = '';
+  const tint = (value) => {
+    if (value === filter) return;
+    filter = value;
+    screen.style.filter = value;
+  };
   let index = 0;
   let pan = 0;
   let manual = 0;
@@ -33,7 +41,8 @@ export function createCctv(hud, actions) {
     open = false;
     last = null;
     panel.hidden = true;
-    hud.classList.remove('watching', 'night-vision');
+    hud.classList.remove('watching');
+    tint('');
   }
 
   return {
@@ -43,7 +52,8 @@ export function createCctv(hud, actions) {
     get pan() { return pan; },
     /**
      * Ставит камеру игры на выбранную камеру наблюдения.
-     * look — взгляд игрока (палец или мышь), state — { t, powered, night, time }.
+     * look — взгляд игрока (палец или мышь),
+     * state — { t, powered, night (0…1), time, charge (0…100) }.
      */
     update(camera, look, dt, state) {
       if (!open) {
@@ -69,7 +79,12 @@ export function createCctv(hud, actions) {
       camera.position.set(point.x, point.y, point.z);
       camera.rotation.set(source.pitch, yaw, 0);
       panel.classList.toggle('nosignal', !state.powered);
-      hud.classList.toggle('night-vision', state.night && state.powered);
+      tint(state.powered ? nightFilter(state.night) : '');
+      const text = !state.powered ? 'NO SIGNAL' : state.night >= 0.5 ? 'NIGHT VISION' : 'COLOR';
+      if (mode.textContent !== text) mode.textContent = text;
+      const full = pcBars(state.charge);
+      [...battery.children].forEach((bar, i) => bar.classList.toggle('on', i < full));
+      battery.classList.toggle('low', full <= 1);
       const name = `КАМ ${index + 1}/${CAMERAS.length} · ${source.name}`;
       if (label.textContent !== name) label.textContent = name;
       if (clock.textContent !== state.time) clock.textContent = state.time;

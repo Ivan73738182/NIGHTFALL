@@ -35,6 +35,9 @@ import { createRamView } from './monster/ramview.js';
 import { createScene } from './world/scene.js';
 import { createCameraProps } from './world/cameras.js';
 import { createCctv } from './ui/cctv.js';
+import { createRadioUI } from './ui/radio.js';
+import { RADIO } from './game/radio.js';
+import { nightVision } from './world/plan/cameras.js';
 import { DESK } from './world/plan/cameras.js';
 
 /** localStorage может быть недоступен — тогда игра работает без сохранений. */
@@ -134,7 +137,8 @@ const syncPrints = createPrintsView(scene, world.groundAt);
 const preview = createAvatar(scene); // персонаж на экране «Персонаж»
 const remotes = createRemotes(scene);
 const cameraProps = createCameraProps(scene);
-const cctv = createCctv(hud, { stand: () => act({ type: 'stand' }) });
+const cctv = createCctv(hud, { stand: () => act({ type: 'stand' }) }, document.querySelector('#game'));
+const radioUI = createRadioUI(hud, { send: (msg) => act({ type: 'radio', msg }) });
 const selfAvatar = createAvatar(scene, 0); // себя видно на камере в кабинете
 const atDesk = () => Boolean(me.desk) && !downedNow();
 
@@ -196,6 +200,7 @@ const desktop = createDesktopControls(controls, document.querySelector('#hud'), 
   attack: () => strike(),
   reload: () => reload(),
   horn: () => horn(),
+  radio: (msg) => net && !atDesk() && radioUI.send(msg),
   // За компьютером клавиши 1 и 2 листают камеры.
   select: (index) => (atDesk() ? cctv.select(index ? 1 : -1) : act({ type: 'select', index })),
   // Колесо перебирает быстрые слоты.
@@ -335,7 +340,14 @@ function handle(events) {
       Object.assign(controls.look, { yaw: e.yaw, pitch: e.pitch });
       Object.assign(previous, me.body.pos);
       updateCamera.snap(controls.look);
-    } else if (e.type === 'restart') bagUI.close();
+    } else if (e.type === 'radio') {
+      radioUI.show(e);
+      ambience.radio(e.msg);
+      if (e.by !== self) say(`${PLAYER_COLORS[e.color].name} ${RADIO[e.msg].toast}`);
+    } else if (e.type === 'restart') {
+      bagUI.close();
+      radioUI.clear();
+    }
   }
 }
 
@@ -984,7 +996,8 @@ renderer.setAnimationLoop((now) => {
   }
   monsterModel.update(netMonster ? { ...monster, yaw: netMonster.yaw } : monster, monsterSmooth, dt);
   ramView.update(netRam ? { ...ram, yaw: netRam.yaw } : ram, ramSmooth, dt);
-  const spot = director.data.silhouette;
+  // На камерах только настоящие монстры: видение-силуэт туда не попадает.
+  const spot = atDesk() ? null : director.data.silhouette;
   monsterModel.silhouette(spot, spot ? world.groundAt(spot.x, spot.z) : 0, me.body.pos, dt);
   syncPrints(director.data.prints);
   const wet = world.wet();
@@ -1003,12 +1016,15 @@ renderer.setAnimationLoop((now) => {
   } else if (atDesk()) {
     const { time } = home.data;
     cctv.update(camera, controls.look, dt, {
-      t: now / 1000, powered: home.powered(), night: time >= 20 || time < 6,
+      t: home.data.clock, powered: home.camerasOn(), night: nightVision(time), charge: home.data.pcBattery,
       time: `${String(Math.floor(time)).padStart(2, '0')}:${String(Math.floor((time % 1) * 60)).padStart(2, '0')}`,
     });
   } else updateCamera(me.body, smooth, controls.look, dt, downedNow());
   if (!atDesk()) cctv.close();
-  cameraProps.update(now / 1000, camera.position, home.powered(), atDesk() ? { index: cctv.index, pan: cctv.pan } : null);
+  // Поворот камеры видят все: сидящий сообщает его хозяину мира.
+  me.pan = atDesk() ? { index: cctv.index, angle: cctv.pan } : null;
+  const pan = atDesk() ? me.pan : home.data.pan;
+  cameraProps.update(home.data.clock, camera.position, home.camerasOn(), pan && { index: pan.index, pan: pan.angle });
   selfAvatar.show(atDesk());
   if (atDesk()) {
     selfAvatar.setColor(me.color);
@@ -1024,9 +1040,18 @@ renderer.setAnimationLoop((now) => {
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
   updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);
   if (atDesk()) torchLight.intensity = 0;
-  // Ночной режим камер: картинка светлее.
-  const boost = atDesk() && home.isNight() ? 3.2 : 1;
+  // Ночной режим камер: картинка светлее, так же плавно, как и зеленеет.
+  const boost = atDesk() && home.camerasOn() ? 1 + 2.2 * nightVision(home.data.time) : 1;
   updateScene(now / 1000, dt, camera, home, director.data.flicker, boost);
+  {
+    // Метки друзей: где они на экране при нынешнем взгляде камеры.
+    const m = camera.matrixWorld.elements;
+    radioUI.update(dt, Boolean(net) && me.vitals.state !== 'dead', {
+      x: camera.position.x, y: camera.position.y, z: camera.position.z,
+      yaw: Math.atan2(m[8], m[10]), pitch: Math.asin(Math.max(-1, Math.min(1, -m[9]))),
+      fov: camera.fov, aspect: camera.aspect,
+    });
+  }
   // Первый столбец матрицы камеры — «вправо»: по нему звуки расходятся по ушам.
   const side = camera.matrixWorld.elements;
   // Слышно всегда там, где сидит игрок, а не там, где камера.
