@@ -1,6 +1,8 @@
-// Фонарик и оружие ближнего боя: один меш на предмет. В руке, на земле и в рюкзаке —
+// Все предметы: один меш на предмет (припасы — в supplyshapes.js, пистолет — в pistolshape.js). В руке, на земле и в рюкзаке —
 // одна и та же модель. Предмет лежит на y = 0 и смотрит носом в −Z.
+import { pistolMesh } from './pistolshape.js';
 import { createShape } from './shapebuilder.js';
+import { SUPPLIES } from './supplyshapes.js';
 
 const C = {
   body: 0x2c313b, grip: 0x454d5b, dark: 0x16181d, steel: 0x9ca6b4, silver: 0xdfe4ea,
@@ -146,7 +148,7 @@ function axe() {
   return s.mesh();
 }
 
-const BUILD = { torch, club, pipe, axe };
+const BUILD = { torch, club, pipe, axe, pistol: pistolMesh, ...SUPPLIES };
 const cache = new Map();
 
 export const hasToolShape = (kind) => Object.hasOwn(BUILD, kind);

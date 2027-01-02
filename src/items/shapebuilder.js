@@ -56,13 +56,14 @@ export function createShape() {
   return {
     /**
      * Плоская деталь с фасками. outline — контур [z, поперёк]; half — полутолщина.
-     * flat = false: контур стоит вертикально (z, y), true: лежит (z, x).
+     * flat = false: контур стоит вертикально (z, y), true: лежит (z, x),
+     * upright = true: стоит лицом к камере (x, y), толщина по z.
      * at — смещение по толщине, lift — высота лежащей детали.
      */
-    plate({ outline, half, bevel = 0, color, at = 0, flat = false, lift = 0, glow }) {
+    plate({ outline, half, bevel = 0, color, at = 0, flat = false, upright = false, lift = 0, glow }) {
       const n = outline.length;
       const inner = inset(outline, bevel);
-      const point = ([z, w], t) => (flat ? [w, lift + t, z] : [t, w, z]);
+      const point = upright ? ([x, y], t) => [x, y, t] : ([z, w], t) => (flat ? [w, lift + t, z] : [t, w, z]);
       const centre = point([outline.reduce((s, p) => s + p[0], 0) / n, outline.reduce((s, p) => s + p[1], 0) / n], at);
       const ring = (points, t) => points.map((p) => point(p, at + t));
       const rings = [ring(inner, -half), ring(outline, -half + bevel), ring(outline, half - bevel), ring(inner, half)];

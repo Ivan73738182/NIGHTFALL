@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 import { createSession } from '../src/game/session.js';
 import { CONTAINERS, restockLoot, scatterLoot } from '../src/items/loot.js';
 import { createItemWorld } from '../src/items/world.js';
 import { fallYaw } from '../src/player/fall.js';
-import { iconSvg } from '../src/items/icons.js';
+import { ITEMS } from '../src/items/inventory.js';
+import { ICON_SIZE, iconPixels, iconPng } from '../src/items/icons.js';
 import { toolMesh } from '../src/items/toolshapes.js';
 
 const pos = { x: 0, y: 0, z: 0 };
@@ -45,12 +47,21 @@ test('сессия: утром припасы появляются снова', 
   assert.equal(s.home.data.night, 2);
 });
 
-test('модели фонарика и оружия: лёгкие, без мусора, значок из той же модели', () => {
-  for (const kind of ['torch', 'club', 'pipe', 'axe']) {
+test('у каждого предмета своя лёгкая модель, значок из неё же', () => {
+  for (const kind of Object.keys(ITEMS)) {
     const { positions, colors } = toolMesh(kind);
     assert.equal(positions.length, colors.length);
-    assert.ok(positions.length / 9 < 1600, kind);
-    assert.ok(positions.every(Number.isFinite));
-    assert.ok(iconSvg(kind).includes('<path'));
+    assert.ok(positions.length / 9 > 100 && positions.length / 9 < 1900, `${kind}: ${positions.length / 9}`);
+    assert.ok(positions.every(Number.isFinite), kind);
+    // Не проваливается в пол (пистолет держат за рукоять, у него ноль в середине).
+    const low = Math.min(...positions.filter((_, i) => i % 3 === 1));
+    if (kind !== 'pistol') assert.ok(low > -0.035, `${kind}: ${low}`);
+    const pixels = iconPixels(kind);
+    const filled = pixels.filter((v, i) => i % 4 === 3 && v > 200).length;
+    assert.ok(filled > ICON_SIZE * ICON_SIZE * 0.08, `${kind}: значок почти пустой`);
+    // Настоящий PNG: распаковывается в те же пиксели.
+    const png = Buffer.from(iconPng(kind));
+    const data = inflateSync(png.subarray(png.indexOf('IDAT') + 4, png.indexOf('IEND') - 8));
+    assert.deepEqual([...data.subarray(1, ICON_SIZE * 4 + 1)], [...pixels.subarray(0, ICON_SIZE * 4)]);
   }
 });
