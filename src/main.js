@@ -1173,6 +1173,7 @@ renderer.setAnimationLoop((now) => {
   syncItems(items.state.dropped, home.data.docked, camera.position);
   const held = seatIndex() >= 0 || atDesk() ? null : heldItem(me.inventory);
   const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.6 : 0.16;
+  updateHands.tint(me.color);
   updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);
   if (atDesk()) torchLight.intensity = 0;
   // Ночной режим камер: картинка светлее, так же плавно, как и зеленеет.

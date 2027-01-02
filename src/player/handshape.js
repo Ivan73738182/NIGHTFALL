@@ -1,57 +1,80 @@
-// Рука от первого лица: ладонь, пальцы на рукояти, большой палец, запястье и рукав.
-// Тот же сборщик, что у предметов. Рука смотрит вперёд в −Z, хват в точке (0, 0, 0).
-import { createShape } from '../items/shapebuilder.js';
+// Рука от первого лица: такой же куб, как руки персонажей, — чёрная плитка, светлые рёбра
+// и полоса цвета игрока. Смотрит вперёд в −Z, предмет держит в точке (0, 0, 0).
+// Чистые числа, без Three.js.
 
-const SKIN = 0xc99470;
-const KNUCKLE = 0xbd8764;
-const NAIL = 0xe3b9a0;
-const SLEEVE = 0x34465c;
-const FOLD = 0x2a3a4e;
-const CUFF = 0x222e3f;
+const SIZE = 0.056; // толщина руки
+const FROM = -0.034; // кулак
+const TO = 0.29; // плечо, уходит за край экрана
+const BAND = [0.05, 0.08]; // где полоса
+const TILE = 0.0135;
 
-/** Палец или рука: цепочка звеньев с мягкими суставами. */
-function chain(s, points, radii, colors) {
-  for (let i = 0; i < points.length - 1; i++) {
-    const color = Array.isArray(colors) ? colors[i] : colors;
-    s.rod({
-      from: points[i], to: points[i + 1], sides: 8,
-      profile: [[0, radii[i] * 0.92, color], [0.18, radii[i], color], [0.85, radii[i + 1], color], [1, radii[i + 1] * 0.82, color]],
-    });
+const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
+function mesh() {
+  const positions = [];
+  const colors = [];
+  /** Четырёхугольник по кругу; rgb — три доли 0…1 в обычном (sRGB) виде. */
+  const quad = (a, b, c, d, rgb) => {
+    const shade = rgb.map(linear);
+    for (const p of [a, b, c, a, c, d]) {
+      positions.push(...p);
+      colors.push(...shade);
+    }
+  };
+  return { quad, done: () => ({ positions: new Float32Array(positions), colors: new Float32Array(colors) }) };
+}
+
+const hex = (c, k = 1) => [(c >> 16) & 255, (c >> 8) & 255, c & 255].map((v) => Math.min(1, (v / 255) * k));
+const TILES = [0x17181d, 0x1d1f25, 0x14151a, 0x22242a];
+const EDGE = 0x8b919c;
+
+/** Боковые грани: нормаль, «вдоль ширины» и яркость, как будто свет сверху. */
+const SIDES = [
+  { n: [0, 1], u: [1, 0], light: 1.25 }, { n: [-1, 0], u: [0, 1], light: 1 },
+  { n: [1, 0], u: [0, -1], light: 0.85 }, { n: [0, -1], u: [-1, 0], light: 0.6 },
+];
+
+/** Точка на боковой грани: side — грань, s — поперёк (−0.5…0.5), z — вдоль, out — над гранью. */
+const on = (side, s, z, out = 0) => [
+  side.n[0] * (SIZE / 2 + out) + side.u[0] * s * SIZE,
+  side.n[1] * (SIZE / 2 + out) + side.u[1] * s * SIZE,
+  z,
+];
+
+const patch = (m, side, s0, s1, z0, z1, rgb, out) => m.quad(on(side, s0, z0, out), on(side, s1, z0, out), on(side, s1, z1, out), on(side, s0, z1, out), rgb);
+
+/** { body, band }: band — белый с тенями, цвет игрока задаёт материал. */
+export function handMesh() {
+  const body = mesh();
+  const band = mesh();
+  const across = Math.round(SIZE / TILE);
+  const along = Math.round((TO - FROM) / TILE);
+  SIDES.forEach((side, f) => {
+    for (let i = 0; i < across; i++) {
+      for (let j = 0; j < along; j++) {
+        const tone = TILES[(i * 5 + j * 3 + f * 7 + ((i * j) % 3)) % TILES.length];
+        patch(body, side, i / across - 0.5, (i + 1) / across - 0.5,
+          FROM + ((TO - FROM) * j) / along, FROM + ((TO - FROM) * (j + 1)) / along, hex(tone, side.light));
+      }
+    }
+    // Рёбра вдоль и ободок кулака.
+    for (const s of [-0.5, 0.46]) patch(body, side, s, s + 0.04, FROM, TO, hex(EDGE, side.light * 0.8), 0.0004);
+    patch(body, side, -0.5, 0.5, FROM, FROM + 0.0022, hex(EDGE, side.light * 0.8), 0.0005);
+    // Полоса чуть выступает над плиткой.
+    for (let i = 0; i < across; i++) {
+      const tone = (i + f) % 2 ? 0.9 : 1;
+      patch(band, side, i / across - 0.5, (i + 1) / across - 0.5, BAND[0], BAND[1], hex(0xffffff, tone * Math.min(1, side.light)), 0.0009);
+    }
+  });
+  // Торец кулака и плеча.
+  const h = SIZE / 2;
+  for (const [z, light] of [[FROM, 0.9], [TO, 0.6]]) {
+    for (let i = 0; i < across; i++) {
+      for (let j = 0; j < across; j++) {
+        const x = (k) => -h + (SIZE * k) / across;
+        body.quad([x(i), x(j), z], [x(i + 1), x(j), z], [x(i + 1), x(j + 1), z], [x(i), x(j + 1), z], hex(TILES[(i * 3 + j * 5) % TILES.length], light));
+      }
+    }
   }
+  return { body: body.done(), band: band.done() };
 }
-
-const tip = (s, [x, y, z], r) => s.rod({
-  from: [x, y + r * 0.7, z + 0.004], to: [x, y + r * 0.55, z - 0.006], profile: [[0, r * 0.55, NAIL], [1, r * 0.4, NAIL]], sides: 6,
-});
-
-/** gun — указательный вытянут к спуску. */
-function hand(gun) {
-  const s = createShape();
-  // Запястье и ладонь.
-  s.rod({ from: [0.004, -0.006, 0.07], to: [0.008, -0.002, 0.02], profile: [[0, 0.0235, SKIN], [0.5, 0.0225, SKIN], [1, 0.029, SKIN]], sides: 10 });
-  s.plate({
-    outline: [[0.028, -0.026], [0.03, 0.014], [0.006, 0.028], [-0.026, 0.026], [-0.034, -0.006], [-0.022, -0.028]],
-    half: 0.012, bevel: 0.007, color: SKIN, at: 0.02,
-  });
-  // Четыре пальца обхватывают рукоять: от костяшки вперёд, под низ и назад.
-  const fingers = [[0.014, 0.0078], [-0.002, 0.008], [-0.018, 0.0076], [-0.033, 0.0066]];
-  fingers.forEach(([y, r], i) => {
-    const path = gun && i === 0
-      ? [[0.022, y + 0.008, -0.022], [0.019, y + 0.012, -0.05], [0.012, y + 0.012, -0.072], [0.007, y + 0.01, -0.09]]
-      : [[0.023, y, -0.022], [0.008, y - 0.002, -0.042 + i * 0.002], [-0.014, y - 0.003, -0.034 + i * 0.002], [-0.02, y - 0.002, -0.012]];
-    chain(s, path, [r * 1.12, r, r * 0.9, r * 0.78], [KNUCKLE, SKIN, SKIN]);
-  });
-  // Большой палец сверху.
-  const thumb = [[0.006, 0.022, 0.016], [-0.012, 0.031, -0.002], [-0.02, 0.029, -0.022], [-0.022, 0.024, -0.038]];
-  chain(s, thumb, [0.0125, 0.0105, 0.0088, 0.0072], [SKIN, KNUCKLE, SKIN]);
-  tip(s, thumb[3], 0.0075);
-  // Манжета и рукав со складками.
-  s.rod({ from: [0.004, -0.007, 0.062], to: [0.003, -0.009, 0.083], profile: [[0, 0.029, CUFF], [0.25, 0.0325, CUFF], [1, 0.0325, CUFF]], sides: 12 });
-  s.rod({
-    from: [0.003, -0.009, 0.082], to: [-0.004, -0.018, 0.29], sides: 12,
-    profile: [[0, 0.031, SLEEVE], [0.14, 0.035, FOLD], [0.2, 0.032, SLEEVE], [0.34, 0.037, FOLD], [0.4, 0.0345, SLEEVE], [0.75, 0.041, SLEEVE], [1, 0.045, SLEEVE]],
-  });
-  return s.mesh();
-}
-
-export const handMesh = (gun = false) => hand(gun);

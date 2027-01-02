@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { createItemModel } from '../items/models.js';
 import { weaponOf } from '../items/weapons.js';
+import { PLAYER_COLORS } from './colors.js';
 import { handMesh } from './handshape.js';
 
 export function createHands(camera) {
@@ -13,23 +14,25 @@ export function createHands(camera) {
     tinted.push({ mat, base: new THREE.Color(color).multiplyScalar(shade) });
     return mat;
   };
-  /** Готовая кисть с рукавом: свет уже в цветах вершин. */
-  const limb = (gun) => {
-    const { positions, colors } = handMesh(gun);
+  /** Кубическая рука, как у персонажей. Полоса — цвета игрока и светится сама. */
+  const piece = ({ positions, colors }, mat) => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const mat = material(0xffffff);
     mat.vertexColors = true;
+    mat.side = THREE.DoubleSide;
     return new THREE.Mesh(geometry, mat);
   };
 
   const root = new THREE.Group();
   const arm = new THREE.Group();
-  const open = limb(false);
-  const trigger = limb(true);
-  arm.add(open, trigger);
+  const shape = handMesh();
+  const stripe = material(0xffffff);
+  const glowing = tinted[tinted.length - 1];
+  glowing.min = 0.85; // в темноте полосу видно, как у персонажей
+  arm.add(piece(shape.body, material(0xffffff)), piece(shape.band, stripe));
   arm.rotation.set(0.32, 0.3, 0);
+  let color = -1;
   const holder = new THREE.Group();
   holder.position.set(-0.004, 0.012, -0.028);
   root.add(holder, arm);
@@ -94,8 +97,6 @@ export function createHands(camera) {
         holder.add(models[kind]);
       }
     }
-    trigger.visible = kind === 'pistol';
-    open.visible = !trigger.visible;
     root.visible = kind !== null;
     if (!kind) return;
     raise += (1 - raise) * (1 - Math.exp(-12 * dt));
@@ -123,8 +124,14 @@ export function createHands(camera) {
     root.position.y -= low * 0.045;
     root.rotation.x -= low * 0.35;
     root.rotation.z += low * 0.7;
-    for (const { mat, base } of tinted) mat.color.copy(base).multiplyScalar(brightness);
+    for (const { mat, base, min = 0 } of tinted) mat.color.copy(base).multiplyScalar(Math.max(min, brightness));
   }
+  /** Цвет игрока: номер из PLAYER_COLORS. */
+  update.tint = (index) => {
+    if (index === color) return;
+    color = index;
+    glowing.base.set(PLAYER_COLORS[index]?.hex ?? PLAYER_COLORS[0].hex);
+  };
   update.swing = () => { swinging = SWING; };
   update.shoot = () => { kicking = 0.2; };
   update.reload = (seconds) => { loading = loadTime = seconds; };

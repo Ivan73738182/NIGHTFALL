@@ -91,9 +91,12 @@ test('карта мира рисуется целиком, рука лёгкая
   const pixels = mapPixels();
   assert.equal(pixels.length, MAP_SIZE * MAP_SIZE * 4);
   assert.ok(pixels.every((v, i) => i % 4 !== 3 || v === 255));
-  for (const gun of [false, true]) {
-    const { positions } = handMesh(gun);
-    assert.ok(positions.every(Number.isFinite));
-    assert.ok(positions.length / 9 < 2000, `${positions.length / 9}`);
+  const { body, band } = handMesh();
+  for (const part of [body, band]) {
+    assert.ok(part.positions.every(Number.isFinite));
+    assert.equal(part.positions.length, part.colors.length);
+    assert.ok(part.positions.length / 9 < 1200, `${part.positions.length / 9}`);
   }
+  // Просто брус: без пальцев, поперёк не толще самой руки.
+  assert.ok(body.positions.every((v, i) => i % 3 === 2 || Math.abs(v) < 0.031));
 });
