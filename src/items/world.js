@@ -23,11 +23,12 @@ export function createItemWorld() {
   };
   const create = (kind) => make(state.nextId++, kind);
 
-  /** С чем начинает каждый игрок: фонарик (в руке) и аптечка. */
+  /** С чем начинает каждый игрок: фонарик (в руке), аптечка и карта. */
   function loadout() {
     const inv = createInventory();
     addItem(inv, create('torch'));
     addItem(inv, create('medkit'));
+    addItem(inv, create('map'));
     selectSlot(inv, 0);
     return inv;
   }

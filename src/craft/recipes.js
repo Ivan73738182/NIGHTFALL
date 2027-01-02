@@ -1,5 +1,6 @@
 // Крафт и ремонт: рецепты, проверка припасов, списание. Без Three.js.
 import { addItem, amount, canAdd, ITEMS, takeOne } from '../items/inventory.js';
+import { BUNKERS } from '../world/plan/bunkers.js';
 import { BUILDINGS } from '../world/plan/buildings.js';
 
 /** Что можно сделать на верстаке. */
@@ -72,6 +73,7 @@ export const BENCHES = [
   table(-3.2, -3, -19.3, 1.9, 0.75),
   ...BUILDINGS.filter((b) => b.type === 'workshop')
     .flatMap((b) => b.furniture.filter((f) => f.tag === 'table').map((f) => f.coll)),
+  ...BUNKERS.map((b) => b.bench).filter(Boolean),
 ];
 
 export const benchNear = (pos) => BENCHES.some((b) => Math.abs(b.min.y - pos.y) < 1

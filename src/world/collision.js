@@ -2,6 +2,7 @@ import { createDoors } from '../interact/doors.js';
 // Единый мир столкновений: лес, дом, мебель и граница участка.
 import { box } from '../player/collision.js';
 import { trunksIn } from './flora/plan.js';
+import { BUNKERS, inBunker } from './plan/bunkers.js';
 import { buildingBoxes } from './plan/buildings.js';
 import { decorBoxes } from './plan/decor.js';
 import { BUILDING, HOUSE, BASEMENT } from './plan/building.js';
@@ -19,6 +20,7 @@ const BOUNDS = [
 
 /** Под домом земли нет: там подвал. */
 function floorAt(x, z) {
+  if (inBunker(x)) return 0;
   const inside = x > HOUSE.minX && x < HOUSE.maxX && z > HOUSE.minZ && z < HOUSE.maxZ;
   return inside ? BASEMENT : surfaceHeight(x, z);
 }
@@ -28,6 +30,7 @@ export function createWorld() {
   const boxes = [
     ...BOUNDS, ...BUILDING, ...doors.boxes,
     ...FURNITURE.map((f) => f.coll).filter(Boolean), ...FOREST_COLLIDERS,
+    ...BUNKERS.flatMap((b) => b.boxes),
   ];
   // Стволов большого мира тысячи: в общий список их не кладём, а берём только соседние.
   const solidsIn = (minX, minZ, maxX, maxZ) => trunksIn(minX, minZ, maxX, maxZ).concat(buildingBoxes(minX, minZ, maxX, maxZ), decorBoxes(minX, minZ, maxX, maxZ), BRIDGE_RAILS.filter(

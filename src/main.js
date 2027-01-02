@@ -36,6 +36,8 @@ import { createScene } from './world/scene.js';
 import { createCameraProps } from './world/cameras.js';
 import { createCctv } from './ui/cctv.js';
 import { createRadioUI } from './ui/radio.js';
+import { createMapUI } from './ui/map.js';
+import { BUNKERS, mapPoint, roomAt } from './world/plan/bunkers.js';
 import { RADIO } from './game/radio.js';
 import { nightVision } from './world/plan/cameras.js';
 import { DESK } from './world/plan/cameras.js';
@@ -193,7 +195,7 @@ controls.onAttack(strike);
 
 
 const desktop = createDesktopControls(controls, document.querySelector('#hud'), {
-  playing: () => mode === 'game' && !bagUI.isOpen(),
+  playing: () => mode === 'game' && !bagUI.isOpen() && !mapUI.isOpen(),
   use: () => {
     if (atDesk()) act({ type: 'stand' });
     else if (seatIndex() >= 0) act({ type: 'exit' });
@@ -218,7 +220,8 @@ const desktop = createDesktopControls(controls, document.querySelector('#hud'), 
   },
   backpack: () => mode === 'game' && bagUI.toggle(),
   pause: () => {
-    if (mode === 'game' && bagUI.isOpen()) bagUI.close();
+    if (mode === 'game' && mapUI.isOpen()) mapUI.close();
+    else if (mode === 'game' && bagUI.isOpen()) bagUI.close();
     else if (mode === 'game') pause();
     else if (mode === 'paused' && menu.current() === 'pause') resume();
   },
@@ -237,6 +240,36 @@ const bagUI = createInventoryUI({
   give: (index) => act({ type: 'give', index }),
   craft: (recipe) => act({ type: 'craft', recipe }),
 });
+
+const mapUI = createMapUI({
+  open: () => {
+    controls.release();
+    desktop.release();
+  },
+});
+const mapButton = document.querySelector('#btn-map');
+mapButton.addEventListener('click', () => mapUI.toggle());
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyM' && mode === 'game' && !mapButton.hidden) mapUI.toggle();
+  else if (e.code === 'Escape') mapUI.close();
+});
+
+/** Карта открыта, пока она при себе и игрок на ногах. */
+function updateMap() {
+  const has = indexOfKind(me.inventory, 'map') >= 0;
+  mapButton.hidden = !has || atDesk();
+  if (!mapUI.isOpen()) return;
+  if (!has || mode !== 'game' || downedNow()) return mapUI.close();
+  const found = home.data.found ?? {};
+  const point = (pos) => mapPoint(pos);
+  const spot = point(me.body.pos);
+  mapUI.draw({
+    me: { x: spot.x, z: spot.z, yaw: controls.look.yaw + (seatIndex() >= 0 ? car.state.yaw : 0) },
+    allies: session.online().filter((p) => p.id !== self).map((p) => ({ x: point(p.body.pos).x, z: point(p.body.pos).z, color: PLAYER_COLORS[p.color]?.hex ?? '#ffffff' })),
+    car: car.state,
+    places: BUNKERS.filter((b) => found[b.id]).map((b) => ({ x: b.hatch.x, z: b.hatch.z, name: b.name })),
+  });
+}
 
 /** Кнопка действия и клавиша E: верстак открывает окно крафта на своём экране. */
 function useFocused() {
@@ -294,7 +327,10 @@ function say(text) {
 }
 
 /** Название местности, когда ушли от дома. */
-function placeText({ x, z }) {
+function placeText(pos) {
+  const room = roomAt(pos);
+  if (room) return ` · ${room.name}`;
+  const { x, z } = pos;
   const zone = zoneAt(x, z);
   return zone === 'home' ? '' : ` · ${ZONES[zone].name}`;
 }
@@ -340,6 +376,7 @@ function handle(events) {
     else if (e.type === 'appeared') Object.assign(monsterPrevious, monster.pos);
     else if (e.type === 'down') {
       bagUI.close();
+      mapUI.close();
       controls.stand();
     } else if (e.type === 'teleport') {
       controls.drive(e.seat >= 0);
@@ -353,6 +390,7 @@ function handle(events) {
       if (e.by !== self) say(`${PLAYER_COLORS[e.color].name} ${RADIO[e.msg].toast}`);
     } else if (e.type === 'restart') {
       bagUI.close();
+      mapUI.close();
       radioUI.clear();
     }
   }
@@ -561,6 +599,7 @@ function setMode(next) {
     controls.release();
     desktop.release();
     bagUI.close();
+    mapUI.close();
   }
   if (next === 'menu') downedScreen.hidden = true;
   if (next === 'menu' || (next === 'paused' && !net)) ambience.carStop();
@@ -1129,6 +1168,7 @@ renderer.setAnimationLoop((now) => {
   }
   if (net) remotes.update(session, self, carSmooth, dt, watched?.id ?? null, netPose);
   updateStatus(dt);
+  updateMap();
   bagUI.render(me.inventory, Boolean(session.giveTarget(self)), seatIndex() < 0 && benchNear(me.body.pos));
   syncItems(items.state.dropped, home.data.docked, camera.position);
   const held = seatIndex() >= 0 || atDesk() ? null : heldItem(me.inventory);

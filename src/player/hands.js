@@ -1,8 +1,9 @@
-// Кубическая рука от первого лица. Пустые руки не показываются.
+// Рука от первого лица. Пустые руки не показываются.
 // Всё держится в пределах 30 см от камеры, поэтому не уходит в стены.
 import * as THREE from 'three';
 import { createItemModel } from '../items/models.js';
 import { weaponOf } from '../items/weapons.js';
+import { handMesh } from './handshape.js';
 
 export function createHands(camera) {
   const tinted = [];
@@ -12,50 +13,39 @@ export function createHands(camera) {
     tinted.push({ mat, base: new THREE.Color(color).multiplyScalar(shade) });
     return mat;
   };
-  // Грани разной яркости: +x, -x, +y, -y, +z, -z.
-  const cube = (color) => [0.72, 0.62, 1, 0.45, 0.82, 0.7].map((s) => material(color, s));
-  const box = (color, w, h, d, z) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cube(color));
-    mesh.position.z = z;
-    return mesh;
+  /** Готовая кисть с рукавом: свет уже в цветах вершин. */
+  const limb = (gun) => {
+    const { positions, colors } = handMesh(gun);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mat = material(0xffffff);
+    mat.vertexColors = true;
+    return new THREE.Mesh(geometry, mat);
   };
 
   const root = new THREE.Group();
   const arm = new THREE.Group();
-  arm.add(
-    box(0xc99470, 0.052, 0.052, 0.07, 0), // кисть
-    box(0xc99470, 0.048, 0.048, 0.05, 0.055),
-    box(0x34465c, 0.062, 0.062, 0.2, 0.17), // рукав
-  );
+  const open = limb(false);
+  const trigger = limb(true);
+  arm.add(open, trigger);
   arm.rotation.set(0.32, 0.3, 0);
-  // Пальцы на рукояти пистолета и указательный у спуска.
-  const fingers = new THREE.Group();
-  for (const [x, y, z, w, h, d] of [
-    [-0.017, 0.004, -0.028, 0.02, 0.011, 0.03], [-0.017, -0.008, -0.025, 0.02, 0.011, 0.03],
-    [-0.016, -0.02, -0.022, 0.018, 0.01, 0.028], [0.016, 0.022, -0.042, 0.008, 0.011, 0.038],
-    [-0.022, 0.028, -0.012, 0.012, 0.012, 0.036],
-  ]) {
-    const finger = box(0xc99470, w, h, d, z);
-    finger.position.set(x, y, z);
-    fingers.add(finger);
-  }
-  fingers.visible = false;
   const holder = new THREE.Group();
   holder.position.set(-0.004, 0.012, -0.028);
-  root.add(holder, arm, fingers);
+  root.add(holder, arm);
   camera.add(root);
 
   const models = {};
   const scales = {
     torch: 0.56, medkit: 0.34, wood: 0.34, fuel: 0.3,
-    branch: 0.3, planks: 0.3, metal: 0.38, plastic: 0.42, cloth: 0.36, parts: 0.4, battery: 0.6,
+    branch: 0.3, planks: 0.3, metal: 0.38, plastic: 0.42, cloth: 0.36, parts: 0.4, battery: 0.6, map: 0.5,
     club: 0.6, pipe: 0.56, axe: 0.58, pistol: 0.74, ammo: 0.45,
   };
   // Поворот в руке [x, y]: показываем предмет лицом, а не торцом.
   const poses = {
     torch: [0.12, 0.42], medkit: [0.5, -0.35], wood: [0.25, 0.75], fuel: [0.1, -0.5], branch: [0.4, 0.8],
     planks: [0.35, 0.8], metal: [0.6, -0.4], plastic: [0.15, 0], cloth: [0.55, -0.4], parts: [0.75, -0.3],
-    battery: [0.25, -0.25], ammo: [0.4, -0.35],
+    battery: [0.25, -0.25], ammo: [0.4, -0.35], map: [0.9, -0.2],
   };
   const SWING = 0.38; // секунд на взмах
   let swinging = 0;
@@ -104,7 +94,8 @@ export function createHands(camera) {
         holder.add(models[kind]);
       }
     }
-    fingers.visible = kind === 'pistol';
+    trigger.visible = kind === 'pistol';
+    open.visible = !trigger.visible;
     root.visible = kind !== null;
     if (!kind) return;
     raise += (1 - raise) * (1 - Math.exp(-12 * dt));

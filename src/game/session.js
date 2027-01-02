@@ -16,6 +16,7 @@ import { armedWith, GUN, gunOf } from '../items/weapons.js';
 import { shotHit, strikeHit } from './melee.js';
 import { createMonster } from '../monster/brain.js';
 import { createNav, inSafeZone } from '../monster/nav.js';
+import { hatchNear, inBunker, ladderNear } from '../world/plan/bunkers.js';
 import { createRam } from '../monster/ram.js';
 import { RAM } from '../monster/ramconfig.js';
 import { lineOfSight } from '../monster/senses.js';
@@ -246,6 +247,9 @@ export function createSession() {
       };
     }
 
+    const secret = secretNear(p);
+    if (secret) return secret;
+
     const lamp = brokenLampNear(p);
     if (lamp) return lamp;
 
@@ -284,6 +288,32 @@ export function createSession() {
   /** Где стоит дверь: оттуда и слышно. */
   function doorSpot({ axis, at, fixed, y }) {
     return axis === 'x' ? { x: at, y: y + 1, z: fixed } : { x: fixed, y: y + 1, z: at };
+  }
+
+  /** Тайный люк сверху или лестница внизу. */
+  function secretNear(p) {
+    const { pos } = p.body;
+    const below = inBunker(pos.x);
+    const place = below ? ladderNear(pos) : hatchNear(pos);
+    if (!place) return null;
+    return {
+      key: `${below ? 'up' : 'hatch'}:${place.id}`,
+      text: below ? 'Подняться наверх' : 'Открыть тайный люк',
+      run: () => {
+        home.data.found ??= {};
+        if (!below && !home.data.found[place.id]) {
+          home.data.found[place.id] = 1;
+          say(`Найдено: ${place.name}. Отмечено на карте`, p.id);
+        }
+        Object.assign(p.body.pos, below ? { x: place.hatch.x, y: place.hatch.y + 0.05, z: place.hatch.z } : place.entry);
+        Object.assign(p.body.vel, { x: 0, y: 0, z: 0 });
+        p.body.crouching = false;
+        if (!below) p.look.yaw = Math.PI; // лицом в комнату
+        p.look.pitch = 0;
+        emit('craft'); // стук крышки
+        teleport(p);
+      },
+    };
   }
 
   /** Разбитый фонарь под боком: починить или узнать, чего не хватает. */
@@ -686,9 +716,9 @@ export function createSession() {
   const gaze = (p) => p.look.yaw + (seatOf(p) >= 0 ? car.state.yaw : 0);
 
   function directorContext() {
-    const alive = online().filter((p) => p.vitals.state === 'alive');
+    const alive = online().filter((p) => p.vitals.state === 'alive' && !inBunker(p.body.pos.x));
     const p = alive[witness % Math.max(alive.length, 1)] ?? online()[0];
-    if (!p) return null;
+    if (!p || inBunker(p.body.pos.x)) return null;
     const { pos } = p.body;
     return {
       hour: home.data.time,
@@ -751,7 +781,8 @@ export function createSession() {
       }
     }
 
-    const targets = everyone.filter((p) => p.vitals.state !== 'dead').map(targetOf);
+    // Кто под землёй, того звери не чуют.
+    const targets = everyone.filter((p) => p.vitals.state !== 'dead' && !inBunker(p.body.pos.x)).map(targetOf);
     const action = monster.update(targets, dt);
     if (action === 'enraged') say('Не надо было идти за ним…');
     if (action === 'appeared') emit('appeared');
@@ -878,6 +909,7 @@ export function createSession() {
   /** Гость повторяет мир хоста. selfId — свой персонаж: его движение не перетираем. */
   function mirror(snap, selfId, { keepCar = false } = {}) {
     Object.assign(home.data, snap.home);
+    home.data.found = snap.home.found; // после перезапуска тайные места снова скрыты
     for (const door of world.doors.list) door.open = Boolean(snap.doors[door.def.id]);
     // Без items — вещи не менялись с прошлого снимка.
     if (snap.items) {

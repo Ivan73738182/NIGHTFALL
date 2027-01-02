@@ -6,6 +6,7 @@ export const SIZE = 9;
 
 export const ITEMS = {
   torch: { name: 'Фонарик' },
+  map: { name: 'Карта' },
   medkit: { name: 'Аптечка' },
   wood: { name: 'Полено' },
   fuel: { name: 'Канистра бензина' },

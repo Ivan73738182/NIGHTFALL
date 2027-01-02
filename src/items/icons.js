@@ -13,6 +13,7 @@ const VIEWS = {
   pipe: { around: 1.75, down: 0.45, spin: -0.75 },
   axe: { around: 0.25, down: 1.25, spin: -0.75 + Math.PI / 2 },
   pistol: { around: 1.8, down: 0.3, spin: -0.5 },
+  map: { around: 0.25, down: 1.05 },
   medkit: { around: 0.5, down: 0.62 },
   wood: { around: 0.75, down: 0.42 },
   fuel: { around: 0.5, down: 0.3 },

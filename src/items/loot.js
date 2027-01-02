@@ -1,6 +1,7 @@
 // Припасы большого мира: где искать и что где лежит. Без Three.js.
 // Места выводятся из плана мира, а содержимое — из случайного числа новой игры.
 import { lineOfSight } from '../monster/senses.js';
+import { BUNKERS } from '../world/plan/bunkers.js';
 import { BUILDINGS } from '../world/plan/buildings.js';
 import { DECOR, decorBoxes, toWorld } from '../world/plan/decor.js';
 import { trunksIn } from '../world/flora/plan.js';
@@ -14,6 +15,9 @@ export const REACH = 1.1; // метров от стенки шкафа
 
 /** Что где лежит: вес — как часто. */
 const TABLES = {
+  // Тайные места: там лежит самое нужное.
+  bunker: { ammo: 22, medkit: 20, battery: 16, fuel: 12, parts: 14, axe: 5, metal: 11 },
+  cellar: { medkit: 16, battery: 18, cloth: 16, wood: 14, planks: 12, fuel: 8, ammo: 8, pipe: 5, parts: 9 },
   home: { cloth: 30, battery: 18, planks: 14, plastic: 10, wood: 8, medkit: 5, parts: 5, club: 3 },
   trade: { plastic: 28, battery: 22, cloth: 18, metal: 8, medkit: 8, parts: 6, ammo: 5 },
   repair: { metal: 32, parts: 24, planks: 12, battery: 10, fuel: 5, plastic: 8, pipe: 8, axe: 3, ammo: 4 },
@@ -58,6 +62,7 @@ function collect() {
     id: 'camp:crate', name: 'ящик', table: 'camp',
     box: { min: { x: x - 0.4, y: camp.y, z: z - 0.4 }, max: { x: x + 0.4, y: camp.y + 0.6, z: z + 0.4 } },
   });
+  for (const b of BUNKERS) list.push(...b.containers);
   return list;
 }
 
@@ -137,7 +142,8 @@ export function scatterLoot(items, seed) {
   const rnd = createRandom(seed);
   const { stash } = items.state;
   for (const c of CONTAINERS) {
-    if (rnd() < 0.5) continue; // половина мебели пустая
+    // Половина мебели пустая, а в тайниках всегда что-то есть.
+    if (rnd() < 0.5 && !c.id.startsWith('bk:')) continue;
     const list = [pick(TABLES[c.table], rnd())];
     if (rnd() < 0.18) list.push(pick(TABLES[c.table], rnd()));
     stash[c.id] = list;

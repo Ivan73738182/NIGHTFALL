@@ -63,11 +63,11 @@ test('гости получают разные цвета и видят всех
   assert.equal(r.join(9).state.rejected, 'В комнате уже четыре игрока');
 });
 
-test('каждый начинает с фонариком и аптечкой, номера вещей не повторяются', () => {
+test('каждый начинает с фонариком, аптечкой и картой, номера вещей не повторяются', () => {
   const r = room(3);
   const ids = [...r.session.players.values()].flatMap((p) => p.inventory.slots.filter(Boolean).map((i) => i.id));
-  assert.equal(ids.length, 8);
-  assert.equal(new Set(ids).size, 8);
+  assert.equal(ids.length, 12);
+  assert.equal(new Set(ids).size, 12);
 });
 
 test('один предмет не достаётся двоим', () => {

@@ -69,6 +69,9 @@
       <button class="slot" data-quick="1"></button>
       <button class="slot" data-quick="2"></button>
       <button id="btn-bag" class="slot bag" aria-label="Рюкзак"></button>
+      <button id="btn-map" class="slot bag" aria-label="Карта" hidden>
+        <svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></svg>
+      </button>
     </div>
     <button id="btn-attack" class="btn" aria-label="Удар" hidden>
       <svg viewBox="0 0 24 24"><path id="attack-icon" d="M5 19l9-9M14 10l3-6 3 3-6 3M4 16l4 4"/></svg>
@@ -86,6 +89,18 @@
     <button id="btn-crouch" class="btn" aria-label="Присесть">
       <svg viewBox="0 0 24 24"><path d="M5 8l7 7 7-7M5 20h14"/></svg>
     </button>
+  </div>
+  <div id="map" hidden>
+    <div class="panel" role="dialog" aria-label="Карта">
+      <canvas id="map-canvas"></canvas>
+      <div class="side">
+        <header><h2>Карта</h2><button id="map-close" aria-label="Закрыть">✕</button></header>
+        <p><i class="you"></i>ты <i class="house"></i>дом <i class="car"></i>машина</p>
+        <label for="map-zoom">Масштаб</label>
+        <input id="map-zoom" type="range" min="1" max="6" step="0.25" value="2.5">
+        <small id="map-note"></small>
+      </div>
+    </div>
   </div>
   <div id="backpack" hidden>
     <div class="panel" role="dialog" aria-label="Рюкзак">

@@ -301,4 +301,24 @@ function ammo() {
   return s.mesh();
 }
 
-export const SUPPLIES = { medkit, wood, fuel, branch, planks, metal, plastic, cloth, parts, battery, ammo };
+/** Сложенная карта: три створки, лес, река, дорога и красный крестик. */
+function map() {
+  const s = createShape();
+  const panels = [[-0.094, 0.012, 0xe6d7ac], [0, 0.02, 0xf0e3bb], [0.094, 0.012, 0xd9c898]];
+  for (const [x, y, color] of panels) box(s, [x, y, 0], [0.093, 0.008, 0.19], color, 0.002);
+  for (const [x, z, w, d] of [[-0.11, -0.045, 0.045, 0.05], [0.105, 0.04, 0.05, 0.062], [-0.082, 0.056, 0.03, 0.036]]) {
+    box(s, [x, 0.0174, z], [w, 0.002, d], 0x6f8f45, 0.0005);
+  }
+  box(s, [-0.02, 0.0254, -0.06], [0.05, 0.002, 0.016], 0x4f8fc0, 0.0005);
+  box(s, [0.012, 0.0256, -0.046], [0.022, 0.002, 0.03], 0x4f8fc0, 0.0005);
+  for (let i = 0; i < 5; i++) box(s, [-0.035 + i * 0.017, 0.0258, 0.062 - i * 0.022], [0.012, 0.002, 0.012], 0x8a6238, 0.0005);
+  for (const turned45 of [-1, 1]) {
+    s.plate({
+      outline: [[-0.052, 0.008 + turned45 * 0.022], [-0.046, 0.008 + turned45 * 0.028], [-0.008, 0.008 - turned45 * 0.022], [-0.014, 0.008 - turned45 * 0.028]],
+      half: 0.0015, color: 0xc9353b, flat: true, lift: 0.027,
+    });
+  }
+  return s.mesh();
+}
+
+export const SUPPLIES = { map, medkit, wood, fuel, branch, planks, metal, plastic, cloth, parts, battery, ammo };

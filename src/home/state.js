@@ -126,6 +126,7 @@ export function createHome(seed = 2024) {
   return {
     data, update, isDay,
     reset() {
+      delete data.found;
       Object.assign(data, fresh());
     },
     isNight: () => data.time >= HOME.nightStart || data.time < HOME.dawn, powered, sunlight, panelBlock, setWeather, blackout,

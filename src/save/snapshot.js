@@ -1,8 +1,14 @@
 // Снимок всего мира и его восстановление. Только данные, без Three.js.
+import { addItem } from '../items/inventory.js';
 import { createVitals } from '../player/vitals.js';
 import { SAVE_VERSION } from './slots.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
+
+/** Старое сохранение: карта появилась позже, кладём в свободную ячейку. */
+function giveMap(items, inventory) {
+  if (!inventory.slots.some((i) => i?.kind === 'map')) addItem(inventory, items.create('map'));
+}
 
 /**
  * game: { home, world, items, car, monster, director, player, look, inventory, vitals }.
@@ -20,6 +26,7 @@ export function capture(game, now = Date.now()) {
       battery: Math.floor(home.data.battery),
     },
     world: {
+      maps: 1, // у игроков уже есть карта
       home: home.data,
       doors: world.doors.state(),
       items: items.state,
@@ -60,6 +67,7 @@ export function apply(game, save) {
   look.pitch = data.player.pitch;
   monster.restore(data.monster); // после часов и тихой ночи
   game.ram?.reset(); // Барана не сохраняем: придёт заново
+  if (!data.maps) giveMap(items, data.inventory);
   return {
     inventory: data.inventory,
     vitals: { ...createVitals(), ...data.vitals },
@@ -104,6 +112,7 @@ export function applyRoom(session, save, hostId = 'me') {
     p.body.crouching = data.crouching;
     Object.assign(p.look, { yaw: data.yaw, pitch: data.pitch });
     p.inventory = data.inventory;
+    if (!save.world.maps) giveMap(session.items, p.inventory);
     p.vitals = { ...p.vitals, ...data.vitals };
     p.online = false;
   }

@@ -24,7 +24,7 @@ test('полный инвентарь не принимает предметы',
   const items = createItemWorld();
   const inv = items.loadout();
   while (addItem(inv, items.create('wood')));
-  assert.equal(count(inv, 'wood'), 7);
+  assert.equal(count(inv, 'wood'), 6);
   const other = items.loadout();
   const { item } = items.drop(other, 1, { x: 0, y: 0, z: 0 }, 0, [], flat);
   assert.equal(items.pickup(item.id, inv), 'full');
