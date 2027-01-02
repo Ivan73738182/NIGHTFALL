@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { season } from './season.js';
 import { noiseTexture } from './textures.js';
 
 export function createMaterials() {
@@ -18,7 +19,7 @@ export function createMaterials() {
     brick: lambert(0x8a4a38, brick),
     concrete: lambert(0x77797a, stone),
     tile: lambert(0x9aa3a0, plaster),
-    roof: lambert(0x3c3a42, siding),
+    roof: lambert(season().roof ?? 0x3c3a42, siding),
     metal: lambert(0x6a7078, plaster),
     black: lambert(0x1c1e22, plaster),
     white: lambert(0xd5d8d6, plaster),

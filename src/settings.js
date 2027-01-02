@@ -3,9 +3,12 @@ import { DEFAULT_MAP, normalizeMap } from './input/gamepad.js';
 import { isColor } from './player/colors.js';
 import { QUALITY, recommended } from './quality.js';
 import { VR_QUALITY } from './vr/stereo.js';
+import { SEASON_IDS } from './world/season.js';
 
 export const DEFAULTS = {
   sensitivity: 1, sfx: 0.8, music: 0.7, quality: 'high', fps: 60, showFps: false, color: 0, controls: 'touch',
+  // Сезон: по настоящему календарю или выбранный игроком.
+  seasonMode: 'calendar', season: 'summer',
   // Звук: общая громкость, окружение, монстры (sfx — эффекты, music — музыка).
   master: 0.8, ambient: 0.7, monsters: 0.9, spatial: true,
   // Очки и геймпад.
@@ -40,6 +43,8 @@ export function normalize(raw = {}) {
     vrSense: clamp(raw.vrSense, 0.4, 2, DEFAULTS.vrSense),
     deadZone: clamp(raw.deadZone, 0.05, 0.4, DEFAULTS.deadZone),
     padMap: normalizeMap(raw.padMap),
+    seasonMode: raw.seasonMode === 'custom' ? 'custom' : 'calendar',
+    season: SEASON_IDS.includes(raw.season) ? raw.season : DEFAULTS.season,
   };
 }
 

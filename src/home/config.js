@@ -3,7 +3,11 @@ export const HOME = {
   startHour: 9,
   dawn: 6,
   dusk: 20,
-  nightStart: 21,      // с этого часа HUD считает ночь
+  nightStart: 21,
+  // Вечная ночь: изредка солнце не всходит целые сутки.
+  darkHour: 4,     // когда это решается (небо ещё чёрное)
+  darkChance: 0.2, // шанс за ночь
+  darkGap: 3,      // не чаще, чем раз во столько ночей      // с этого часа HUD считает ночь
   startBattery: 40,
   activationTime: 5,
   chargeRate: 0.35,    // % в секунду при ясном небе

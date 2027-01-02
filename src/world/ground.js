@@ -6,6 +6,7 @@ import { noise, WATER_LEVEL, ZONES, zoneAt } from './plan/geography.js';
 import { roadAt } from './plan/roads.js';
 import { siteAt } from './plan/sites.js';
 import { distanceToPath, distanceToRoad, groundHeight, underHouse } from './plan/terrain.js';
+import { season, snowy } from './season.js';
 import { noiseTexture } from './textures.js';
 
 const PER_FRAME = 1; // сколько кусков строить за кадр, чтобы не было рывков
@@ -25,11 +26,18 @@ const ROADS = {
   dirt: new THREE.Color(0x745c42), trail: new THREE.Color(0x80694c),
 };
 
+/** Сезонная краска: снег, свежая или жухлая трава. */
+function wash(out, layer) {
+  if (layer) out.lerp(SEASON_COLOR.setHex(layer.color), layer.amount);
+}
+const SEASON_COLOR = new THREE.Color();
+
 /** Цвет земли: зона (с мягкой границей), берег, тропинки и дорога у дома. */
 function paint(x, z, height, out) {
   out.setRGB(0, 0, 0);
   for (const [dx, dz] of [[-5, 0], [5, 0], [0, -5], [0, 5]]) out.add(zoneColors[zoneAt(x + dx, z + dz)]);
   out.multiplyScalar(0.25);
+  wash(out, season().ground);
   if (Math.abs(x) < 34 && Math.abs(z) < 34) {
     const t = THREE.MathUtils.smoothstep(Math.min(distanceToPath(x, z), distanceToRoad(x, z) - 0.5), 0.5, 1.6);
     out.lerp(PATH, 1 - t);
@@ -41,7 +49,10 @@ function paint(x, z, height, out) {
   // Вытоптанный двор вокруг зданий.
   const { distance: yard, site } = siteAt(x, z);
   if (yard < 3 && !site.grass) out.lerp(PATH, THREE.MathUtils.smoothstep(3 - yard, 0, 2.5) * 0.8);
-  return out.multiplyScalar(0.82 + noise(x * 1.7, z * 1.7) * 0.34);
+  wash(out, season().path && (road && edge < 0.5 || yard < 3 && !site.grass) ? season().path : null);
+  // На снегу пятна слабее: иначе он выглядит грязным.
+  const grain = snowy() ? 0.12 : 0.34;
+  return out.multiplyScalar(0.99 - grain / 2 + noise(x * 1.7, z * 1.7) * grain);
 }
 
 function landGeometry(minX, minZ, step) {
@@ -141,6 +152,7 @@ export function createGround() {
   const land = new THREE.MeshLambertMaterial({ map, vertexColors: true });
   const water = new THREE.MeshLambertMaterial({
     color: 0x3a6a80, emissive: 0x0a1c28, transparent: true, opacity: 0.8, depthWrite: false,
+    ...season().water, // зимой это лёд
   });
   const chunks = new Map();
   let first = true;

@@ -90,7 +90,7 @@ export function createSoundscape(seed = 7) {
       thunder = 3;
     },
     /**
-     * ctx: { pos, isDay, hour, weather, indoors, underground, hushed }.
+     * ctx: { pos, isDay, hour, weather, indoors, underground, hushed, season }.
      * Возвращает громкости постоянных звуков и разовые события с местом в мире.
      */
     update(dt, ctx) {
@@ -128,14 +128,17 @@ export function createSoundscape(seed = 7) {
       const audible = voice > 0.05;
       const dawn = ctx.isDay && ctx.hour < 9;
 
-      if (due('bird', dawn ? 1.2 : 3, dawn ? 4 : 9, ctx.isDay && audible && around.forest > 0.08)) {
+      // Зимой птиц почти не слышно, насекомые спят.
+      const winter = ctx.season === 'winter';
+      const quieter = winter ? 4 : ctx.season === 'autumn' ? 1.8 : 1;
+      if (due('bird', (dawn ? 1.2 : 3) * quieter, (dawn ? 4 : 9) * quieter, ctx.isDay && audible && around.forest > 0.08)) {
         events.push({ kind: ['chirp', 'trill', 'whistle'][Math.floor(rnd() * 3)], ...treeSpot(pos), level: voice });
       }
       if (due('night', 14, 36, !ctx.isDay && audible)) {
         events.push({ kind: rnd() < 0.65 ? 'owl' : 'nightbird', ...treeSpot(pos), level: voice });
       }
       const meadow = around.zone === 'field' || around.zone === 'tall' || around.zone === 'home';
-      if (due('insect', 1.2, 4, audible && (!ctx.isDay || meadow))) {
+      if (due('insect', 1.2, 4, !winter && audible && (!ctx.isDay || meadow))) {
         events.push({ kind: ctx.isDay ? 'grasshopper' : 'cricket', ...ringSpot(pos, 3, 12), level: voice });
       }
       // Скрип деревьев — только когда ветер его раскачивает.

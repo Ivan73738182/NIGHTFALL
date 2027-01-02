@@ -86,8 +86,8 @@ export function createScene(world, renderer, lite = false) {
       updateFog(t, camera);
       ground.update(camera.position, camera.far);
       roads.update(dt, home.data.weather, camera.position, camera.far);
-      daylight.update(dt, home.data.time, home.data.weather, camera.position, !home.powered());
-      sky.update(dt, home.data.time, home.data.weather, camera, scene.background);
+      daylight.update(dt, home.skyHour(), home.data.weather, camera.position, !home.powered());
+      sky.update(dt, home.skyHour(), home.data.weather, camera, scene.background);
       lighting.setPower(on, camera.position, dt);
       houseGlow.update(on, camera.position);
       // Внутри дома небо почти не светит: без ламп по-настоящему темно.

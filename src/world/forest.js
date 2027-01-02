@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { BIG, buildModel, KINDS } from './flora/models.js';
 import { barkTexture, crownTexture, foliageAtlas } from './flora/textures.js';
 import { visiblePlants } from './flora/view.js';
+import { plantColor, plantHidden, seasonId } from './season.js';
 
 /** Насколько надо сместиться или повернуться, чтобы перебрать лес заново. */
 const MOVE = 2.5;
@@ -39,14 +40,24 @@ function swaying(material, time, wind) {
   return material;
 }
 
-function geometry(part) {
+/** Цвета вершин под сезон. */
+function painted(part, id, kind, layer) {
+  if (id === 'summer') return part.color;
+  const out = [];
+  for (let v = 0; v < part.color.length; v += 3) {
+    out.push(...plantColor(id, kind, layer, part.color.slice(v, v + 3), part.normal[v + 1]));
+  }
+  return out;
+}
+
+function geometry(part, colors) {
   const g = new THREE.BufferGeometry();
   const set = (name, data, size) => g.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
   set('position', part.position, 3);
   set('normal', part.normal, 3);
   set('uv', part.uv, 2);
   // Цвета заданы как на экране, а Three.js считает свет в линейных.
-  set('color', part.color.map((c) => Math.pow(Math.max(0, c), 2.2)), 3);
+  set('color', colors.map((c) => Math.pow(Math.max(0, c), 2.2)), 3);
   set('sway', part.sway, 1);
   g.setIndex(part.index);
   return g;
@@ -68,8 +79,8 @@ export function createForest() {
   for (const kind of KINDS) {
     for (const lod of BIG.has(kind) ? ['near', 'far'] : ['near']) {
       const layers = Object.entries(buildModel(kind, lod === 'far'))
-        .filter(([, part]) => part.index.length)
-        .map(([layer, part]) => ({ layer, geometry: geometry(part), mesh: null, capacity: 0 }));
+        .filter(([layer, part]) => part.index.length && !plantHidden(seasonId(), kind, layer))
+        .map(([layer, part]) => ({ layer, geometry: geometry(part, painted(part, seasonId(), kind, layer)), mesh: null, capacity: 0 }));
       models.set(`${kind}|${lod}`, { shadow: lod === 'near' && BIG.has(kind), layers });
     }
   }

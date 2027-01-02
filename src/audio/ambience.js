@@ -1,4 +1,5 @@
 // Звуки синтезируются на лету через WebAudio: ни одного файла в APK.
+import { seasonId, snowy } from '../world/season.js';
 import { inSafeZone } from '../monster/nav.js';
 import { inBunker } from '../world/plan/bunkers.js';
 import { shelterAt } from '../world/plan/sites.js';
@@ -684,7 +685,8 @@ export function createAmbience(between = () => []) {
       hear(pos, right);
       indoors = inBunker(pos.x) || inSafeZone(pos.x, pos.z) || shelterAt(pos.x, pos.z);
       const { weather, fuel, time } = home.data;
-      const wet = weather === 'storm' ? 0.22 : weather === 'rain' ? 0.12 : 0;
+      // Снег падает беззвучно.
+      const wet = snowy() ? 0 : weather === 'storm' ? 0.22 : weather === 'rain' ? 0.12 : 0;
       // Ниже нуля бывает и на улице (у реки): подвал есть только в доме.
       const underground = pos.y < -1 && inSafeZone(pos.x, pos.z);
       rain.gain.setTargetAtTime(wet * (underground ? 0.2 : indoors ? 0.45 : 1), ctx.currentTime, 0.5);
@@ -700,7 +702,7 @@ export function createAmbience(between = () => []) {
       }
       hushed = Math.max(0, hushed - dt);
       const sound = scape.update(dt, {
-        pos, weather, hour: time, isDay: home.isDay(), indoors, underground, hushed: hushed > 0,
+        pos, weather, hour: time, isDay: home.isDay(), indoors, underground, hushed: hushed > 0, season: seasonId(),
       });
       const now = ctx.currentTime;
       const fade = hushed > 0 ? 0.15 : 0.5;

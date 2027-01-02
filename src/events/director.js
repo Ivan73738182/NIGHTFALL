@@ -129,7 +129,7 @@ export function createDirector(seed = 31) {
   }
 
   /**
-   * ctx: { hour, night (номер), pos, yaw, indoors, powered, monster, isFreeAt, canSee }.
+   * ctx: { hour, dark, night (номер), pos, yaw, indoors, powered, monster, isFreeAt, canSee }.
    * Возвращает список событий этого тика.
    */
   function update(dt, ctx) {
@@ -139,7 +139,7 @@ export function createDirector(seed = 31) {
     const night = ctx.hour >= MONSTER.activeFrom || ctx.hour < MONSTER.activeTo;
 
     if (before < MONSTER.activeFrom && ctx.hour >= MONSTER.activeFrom) {
-      data.quietNight = ctx.night > 1 && rnd() < EVENTS.quietChance;
+      data.quietNight = !ctx.dark && ctx.night > 1 && rnd() < EVENTS.quietChance; // вечная ночь тихой не бывает
       data.nextIn = rnd(20, 60);
     }
     if (before < MONSTER.activeTo && ctx.hour >= MONSTER.activeTo) {

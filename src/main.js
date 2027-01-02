@@ -43,6 +43,7 @@ import { nightVision } from './world/plan/cameras.js';
 import { DESK } from './world/plan/cameras.js';
 import { createVr } from './vr/mode.js';
 import { VR_QUALITY } from './vr/stereo.js';
+import { resolveSeason, season, SEASONS, setSeason, snowy } from './world/season.js';
 
 /** localStorage может быть недоступен — тогда игра работает без сохранений. */
 const storage = {
@@ -52,6 +53,9 @@ const storage = {
 };
 let settings = loadSettings(storage, navigator.deviceMemory ?? null);
 const booted = settings.quality; // сглаживание и модели берутся при запуске
+// Сезон красит мир при постройке, поэтому тоже выбирается при запуске.
+const bootSeason = resolveSeason(settings);
+setSeason(bootSeason);
 setModelDetail(QUALITY[booted].liteModels);
 const autoScale = createAutoScale();
 
@@ -311,6 +315,8 @@ const MESSAGES = {
   outage: 'Молния! Электричество на 5 минут отключено. Без света оно может войти',
   restored: 'Электричество вернулось',
   morning: 'Наступило утро. Ты дожил. В домах снова есть припасы',
+  noDawn: 'Солнце не взошло… Эта ночь продлится до следующего утра. Панели молчат — берегите свет',
+  sunBack: 'Солнце вернулось. Вы пережили вечную ночь',
   panelsOn: 'Солнечные панели включены',
   panelsFailed: 'Включение панелей прервано',
   lowBattery: 'Аккумулятор почти сел',
@@ -353,8 +359,8 @@ function handle(events) {
     if (e.type === 'say') say(e.text);
     else if (e.type === 'home') {
       say(MESSAGES[e.name]);
-      if (e.name === 'morning') autosaveIn = 0; // новый день — сохраняемся
-    } else if (e.type === 'thunder') {
+      if (e.name === 'morning' || e.name === 'noDawn') autosaveIn = 0; // новый день — сохраняемся
+    } else if (e.type === 'thunder' && !snowy()) { // в метель не гремит
       flash();
       ambience.thunder();
     } else if (e.type === 'scare') {
@@ -414,8 +420,8 @@ function updateStatus(dt) {
   const d = home.data;
   const hours = String(Math.floor(d.time)).padStart(2, '0');
   const minutes = String(Math.floor((d.time % 1) * 6) * 10).padStart(2, '0');
-  const cycle = home.isNight() ? `Ночь ${d.night}` : `День ${d.night}`;
-  const text = `${cycle} · ${hours}:${minutes} · ${WEATHER[d.weather].name}` +
+  const cycle = d.dark ? `Вечная ночь · ${d.night}` : home.isNight() ? `Ночь ${d.night}` : `День ${d.night}`;
+  const text = `${cycle} · ${hours}:${minutes} · ${season().weather?.[d.weather] ?? WEATHER[d.weather].name}` +
     ` · Аккумулятор ${batteryText(d)}` +
     placeText(me.body.pos);
   if (statusBar.textContent !== text) statusBar.textContent = text;
@@ -574,7 +580,9 @@ function applySettings() {
     remotes.setMaxLights(quality.friendLights);
   }
   sharpness();
-  menu.quality(quality.hint, needsRestart(booted, settings.quality));
+  menu.quality(quality.hint, needsRestart(booted, settings.quality) || resolveSeason(settings) !== bootSeason);
+  const picked = SEASONS[resolveSeason(settings)].name;
+  menu.season(settings.seasonMode === 'custom' ? `Выбрано: ${picked}` : `Сейчас по календарю: ${picked}`);
   fpsLabel.hidden = !settings.showFps;
   const pc = settings.controls === 'desktop';
   desktop.setEnabled(pc);
@@ -951,6 +959,7 @@ window.addEventListener('pagehide', save);
 const menuHome = {
   data: { time: 20.1, weather: 'clear', fuel: 200, battery: 100, docked: [], outage: 0 },
   isDay: () => false,
+  skyHour: () => 20.1,
   powered: () => true,
 };
 
@@ -1148,7 +1157,7 @@ renderer.setAnimationLoop((now) => {
     camera.position.set(eye.x, eye.y, eye.z);
     camera.rotation.set(controls.look.pitch, carSmooth.yaw + controls.look.yaw, 0);
   } else if (atDesk()) {
-    const { time } = home.data;
+    const time = home.skyHour();
     cctv.update(camera, controls.look, dt, {
       t: home.data.clock, powered: home.camerasOn(), night: nightVision(time), charge: home.data.pcBattery,
       time: `${String(Math.floor(time)).padStart(2, '0')}:${String(Math.floor((time % 1) * 60)).padStart(2, '0')}`,
@@ -1177,7 +1186,7 @@ renderer.setAnimationLoop((now) => {
   updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);
   if (atDesk()) torchLight.intensity = 0;
   // Ночной режим камер: картинка светлее, так же плавно, как и зеленеет.
-  const boost = atDesk() && home.camerasOn() ? 1 + 2.2 * nightVision(home.data.time) : 1;
+  const boost = atDesk() && home.camerasOn() ? 1 + 2.2 * nightVision(home.skyHour()) : 1;
   updateScene(now / 1000, dt, camera, home, director.data.flicker, boost);
   {
     // Метки друзей: где они на экране при нынешнем взгляде камеры.

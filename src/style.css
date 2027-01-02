@@ -628,7 +628,8 @@ html, body {
 /* мышь и клавиатура: сенсорные кнопки не нужны, обзор перетаскиванием — на весь экран */
 #keys-help { font-size: 11px; line-height: 1.6; color: #8d9bb4; }
 #keys-help[hidden] { display: none; }
-#quality-help, #restart-note { margin: -2px 0 4px; font: 400 11px/1.5 system-ui, sans-serif; color: #8d9ab4; }
+#season-pick[hidden] { display: none; }
+#season-help, #quality-help, #restart-note { margin: -2px 0 4px; font: 400 11px/1.5 system-ui, sans-serif; color: #8d9ab4; }
 #restart-note { color: #e8c884; }
 #restart-note[hidden], #restart-now[hidden] { display: none; }
 #restart-now {

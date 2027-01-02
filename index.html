@@ -208,7 +208,10 @@
         <div class="row">Объёмный звук<div class="choices" data-key="spatial"><button data-value="false">Нет</button><button data-value="true">Да</button></div></div>
         <div class="row">Качество графики<div class="choices" data-key="quality" id="quality-choices"></div></div>
         <p id="quality-help"></p>
-        <p id="restart-note" hidden>Сглаживание и модели сменятся после перезапуска игры. <button id="restart-now" type="button">Перезапустить</button></p>
+        <div class="row">Сезон<div class="choices" data-key="seasonMode"><button data-value="calendar">По календарю</button><button data-value="custom">Свой выбор</button></div></div>
+        <div class="row" id="season-pick" hidden>Время года<div class="choices" data-key="season"><button data-value="winter">Зима</button><button data-value="spring">Весна</button><button data-value="summer">Лето</button><button data-value="autumn">Осень</button></div></div>
+        <p id="season-help"></p>
+        <p id="restart-note" hidden>Изменения вступят после перезапуска игры. <button id="restart-now" type="button">Перезапустить</button></p>
         <div class="row">Кадры в секунду<div class="choices" data-key="fps"><button data-value="30">30</button><button data-value="60">60</button></div></div>
         <div class="row">Счётчик кадров<div class="choices" data-key="showFps"><button data-value="false">Нет</button><button data-value="true">Да</button></div></div>
       </div>

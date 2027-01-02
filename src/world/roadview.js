@@ -5,6 +5,7 @@ import { puddleSpots } from './plan/roads.js';
 import { bridgeParts, puddleShape, roadStrips } from './plan/roadshape.js';
 import { ROAD_STYLES, roadTexture } from './plan/roadtextures.js';
 import { surfaceHeight } from './plan/terrain.js';
+import { snowy } from './season.js';
 
 const DRY = 0xffffff;
 const WET = 0x8d93a0;
@@ -80,6 +81,7 @@ export function createRoadView() {
   circle.computeVertexNormals();
   const puddles = new THREE.InstancedMesh(circle, water, spots.length);
   puddles.frustumCulled = false;
+  puddles.visible = !snowy(); // зимой всё замёрзло
   group.add(puddles);
   let size = 0;
   function fill(k) {
@@ -98,6 +100,11 @@ export function createRoadView() {
   let wetness = 0;
   const dry = new THREE.Color(DRY);
   const wet = new THREE.Color(WET);
+  if (snowy()) {
+    // Дорогу припорошило: она светлее и от снегопада не темнеет.
+    dry.setRGB(2.3, 2.45, 2.7);
+    wet.copy(dry);
+  }
   return {
     object: group,
     update(dt, weather, eye, far) {

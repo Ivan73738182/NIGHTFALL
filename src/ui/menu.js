@@ -98,6 +98,7 @@ export function createMenu(actions) {
     for (const group of root.querySelectorAll('.choices')) {
       for (const b of group.children) b.classList.toggle('on', String(s[group.dataset.key]) === b.dataset.value);
     }
+    $('#season-pick').hidden = s.seasonMode !== 'custom';
     $('#keys-help').hidden = s.controls !== 'desktop';
     $('#vr-options').hidden = s.controls !== 'vr';
   }
@@ -185,6 +186,9 @@ export function createMenu(actions) {
     show,
     current: () => current,
     /** Пояснение под качеством и нужна ли перезагрузка. */
+    season(text) {
+      $('#season-help').textContent = text;
+    },
     quality(hint, restart) {
       $('#quality-help').textContent = hint;
       $('#restart-note').hidden = !restart;

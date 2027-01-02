@@ -41,7 +41,7 @@ export function createSession() {
   const home = createHome();
   world.wards = home.wards;
   world.wet = () => home.data.weather === 'rain' || home.data.weather === 'storm';
-  world.hour = () => home.data.time;
+  world.hour = () => home.hunterHour();
   world.lamps = home.powered;
   world.dark = () => !home.powered(); // без электричества дом не убежище
   const director = createDirector();
@@ -721,7 +721,8 @@ export function createSession() {
     if (!p || inBunker(p.body.pos.x)) return null;
     const { pos } = p.body;
     return {
-      hour: home.data.time,
+      hour: home.hunterHour(),
+      dark: home.data.dark,
       night: home.data.night,
       pos,
       yaw: gaze(p),

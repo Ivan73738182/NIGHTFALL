@@ -3,10 +3,13 @@
 import { createRandom } from '../world/plan/random.js';
 import { HOME, SPOTS, WEATHER } from './config.js';
 
-export function createHome(seed = 2024) {
+/** luck — бросок для редких событий: в тестах его подменяют. */
+export function createHome(seed = 2024, luck = Math.random) {
   const rnd = createRandom(seed);
   const fresh = () => ({
     night: 1,
+    dark: false,  // вечная ночь: солнце не взойдёт до следующего утра
+    darkNight: 0, // в какую ночь она была в последний раз
     time: HOME.startHour, weather: 'clear', weatherLeft: 150,
     battery: HOME.startBattery, panels: false, activating: 0,
     outage: 0, strikeIn: null,
@@ -18,12 +21,13 @@ export function createHome(seed = 2024) {
     clock: 0,     // общие часы для поворота камер: у всех телефонов одинаковые
     fixedLamps: {}, // починенные уличные фонари
     braced: {},     // укреплённые двери
+    sunBack: false, // после вечной ночи: объявить, что солнце вернулось
     flow: 0,    // % в секунду: плюс — заряжается, минус — расходуется
   });
   const data = fresh();
   let thunderIn = 6;
 
-  const isDay = () => data.time >= HOME.dawn && data.time < HOME.dusk;
+  const isDay = () => !data.dark && data.time >= HOME.dawn && data.time < HOME.dusk;
   const powered = () => data.battery > 0 && data.outage <= 0;
   const sunlight = () => (isDay() ? WEATHER[data.weather].sun : 0);
 
@@ -49,7 +53,7 @@ export function createHome(seed = 2024) {
   /** Почему сейчас нельзя включить панели (null — можно). */
   function panelBlock() {
     if (!isDay()) return 'Недостаточно солнечного света';
-    if (data.weather === 'storm') return 'В грозу панели не работают';
+    if (data.weather === 'storm') return 'В непогоду панели не работают';
     if (data.outage > 0) return 'Нет связи с сетью: авария';
     return null;
   }
@@ -61,10 +65,25 @@ export function createHome(seed = 2024) {
     const before = data.time;
     data.clock += dt;
     data.time = (data.time + dt / HOME.hourSeconds) % 24;
+    // Пока небо ещё чёрное, решается, будет ли рассвет.
+    if (before < HOME.darkHour && data.time >= HOME.darkHour) {
+      if (data.dark) {
+        data.dark = false;
+        data.sunBack = true;
+      } else if (data.night - data.darkNight >= HOME.darkGap && luck() < HOME.darkChance) {
+        data.dark = true;
+        data.darkNight = data.night;
+      }
+    }
     // Утром начинается следующий цикл.
     if (before < HOME.dawn && data.time >= HOME.dawn) {
-      data.night += 1;
-      events.push('morning');
+      if (data.dark) events.push('noDawn');
+      else {
+        data.night += 1;
+        events.push('morning');
+        if (data.sunBack) events.push('sunBack');
+        data.sunBack = false;
+      }
     }
     if ((data.weatherLeft -= dt) <= 0) nextWeather();
     if (data.strikeIn !== null && (data.strikeIn -= dt) <= 0) {
@@ -125,11 +144,15 @@ export function createHome(seed = 2024) {
 
   return {
     data, update, isDay,
+    /** Час для неба: во время вечной ночи — полночь. */
+    skyHour: () => (data.dark ? 0 : data.time),
+    /** Час для монстров: во время вечной ночи они не уходят. */
+    hunterHour: () => (data.dark ? 23 : data.time),
     reset() {
       delete data.found;
       Object.assign(data, fresh());
     },
-    isNight: () => data.time >= HOME.nightStart || data.time < HOME.dawn, powered, sunlight, panelBlock, setWeather, blackout,
+    isNight: () => data.dark || data.time >= HOME.nightStart || data.time < HOME.dawn, powered, sunlight, panelBlock, setWeather, blackout,
     burning: () => data.fuel > 0,
     /** Есть ли ток у компьютера и камер. */
     camerasOn: () => !data.pcDead && data.pcBattery > 0,
