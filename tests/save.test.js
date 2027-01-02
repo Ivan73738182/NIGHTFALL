@@ -96,7 +96,9 @@ test('настройки сохраняются и не выходят за пр
   const store = memory();
   assert.equal(loadSettings(store).quality, 'high');
   saveSettings(store, normalize({ sensitivity: 9, sfx: -1, quality: 'low', fps: 30, showFps: true }));
-  assert.deepEqual(loadSettings(store), { sensitivity: 2, sfx: 0, music: 0.7, quality: 'low', fps: 30, showFps: true, color: 0, controls: 'touch' });
+  const loaded = loadSettings(store);
+  const picked = Object.fromEntries(['sensitivity', 'sfx', 'music', 'quality', 'fps', 'showFps', 'color', 'controls'].map((k) => [k, loaded[k]]));
+  assert.deepEqual(picked, { sensitivity: 2, sfx: 0, music: 0.7, quality: 'low', fps: 30, showFps: true, color: 0, controls: 'touch' });
 });
 
 test('управление: по умолчанию телефон, мышь с клавиатурой запоминается', () => {

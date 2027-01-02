@@ -15,6 +15,7 @@ export function createTouchControls(root) {
   const move = { x: 0, y: 0 };
   let jumpQueued = false;
   const keys = { x: 0, y: 0, run: false }; // клавиатура складывается с сенсором
+  const pad = { x: 0, y: 0, run: false };  // и геймпад
   let stickId = null;
   let origin = null;
   const lookPointers = new Map();
@@ -131,6 +132,19 @@ export function createTouchControls(root) {
   return {
     look,
     release: releaseAll,
+    /** Левый стик геймпада: x — вправо, y — вперёд. */
+    pad(x, y) {
+      pad.x = x;
+      pad.y = y;
+    },
+    padRun(on) {
+      pad.run = on;
+    },
+    /** Поворот взгляда на угол в радианах. */
+    spin(yaw, pitch) {
+      look.yaw += yaw;
+      look.pitch = Math.max(-LOOK.maxPitch, Math.min(LOOK.maxPitch, look.pitch + pitch));
+    },
     keys(x, y) {
       keys.x = x;
       keys.y = y;
@@ -184,8 +198,8 @@ export function createTouchControls(root) {
       const jump = jumpQueued;
       jumpQueued = false;
       return {
-        moveX: keys.x || move.x, moveY: keys.y || move.y, yaw: look.yaw,
-        run: held.run || keys.run, crouch: held.crouch, jump,
+        moveX: pad.x || keys.x || move.x, moveY: pad.y || keys.y || move.y, yaw: look.yaw,
+        run: held.run || keys.run || pad.run, crouch: held.crouch, jump,
       };
     },
   };

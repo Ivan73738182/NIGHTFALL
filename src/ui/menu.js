@@ -89,13 +89,17 @@ export function createMenu(actions) {
   function renderSettings() {
     const s = actions.settings();
     for (const input of root.querySelectorAll('input[type=range]')) {
-      input.value = s[input.dataset.key];
-      input.nextElementSibling.textContent = `${Math.round(s[input.dataset.key] * 100)}%`;
+      const value = s[input.dataset.key];
+      input.value = value;
+      const { unit } = input.dataset;
+      input.nextElementSibling.textContent = unit === 'mm' ? `${Math.round(value)} мм`
+        : unit === 'shift' ? `${value > 0 ? '+' : ''}${Math.round(value * 100)}%` : `${Math.round(value * 100)}%`;
     }
     for (const group of root.querySelectorAll('.choices')) {
       for (const b of group.children) b.classList.toggle('on', String(s[group.dataset.key]) === b.dataset.value);
     }
     $('#keys-help').hidden = s.controls !== 'desktop';
+    $('#vr-options').hidden = s.controls !== 'vr';
   }
 
   function renderSwatches() {

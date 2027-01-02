@@ -266,12 +266,17 @@ export function createSession() {
       text: `${door.open ? 'Закрыть' : 'Открыть'} ${kind === 'slide' ? 'ворота' : 'дверь'}`,
       run: () => {
         if (!world.doors.toggle(doorId, actors())) return;
-        emit('door', { open: world.doors.state()[doorId] });
+        emit('door', { open: world.doors.state()[doorId], at: doorSpot(door.def) });
         makeNoise(p.vitals, NOISE.door);
         p.doorNoise = 1;
         monster.hear(axis === 'x' ? { x: at, y, z: fixed } : { x: fixed, y, z: at });
       },
     };
+  }
+
+  /** Где стоит дверь: оттуда и слышно. */
+  function doorSpot({ axis, at, fixed, y }) {
+    return axis === 'x' ? { x: at, y: y + 1, z: fixed } : { x: fixed, y: y + 1, z: at };
   }
 
   /** Разбитый фонарь под боком: починить или узнать, чего не хватает. */
@@ -762,7 +767,8 @@ export function createSession() {
   world.openDoor = (id) => {
     if (!world.doors.set(id, true, actors())) return;
     delete home.data.braced[id]; // выломал вместе с досками
-    emit('door', { open: true });
+    const door = world.doors.list.find((d) => d.def.id === id);
+    emit('door', { open: true, at: door && doorSpot(door.def) });
   };
 
   /** Монстр распахивает двери заброшенных домов: от него там не запереться. */
@@ -774,7 +780,7 @@ export function createSession() {
       const x = d.axis === 'x' ? d.at : d.fixed;
       const z = d.axis === 'x' ? d.fixed : d.at;
       // Сам монстр в проёме не мешает створке: в actors только игроки.
-      if (Math.hypot(monster.pos.x - x, monster.pos.z - z) < 1.3 && world.doors.set(d.id, true, actors())) emit('door', { open: true });
+      if (Math.hypot(monster.pos.x - x, monster.pos.z - z) < 1.3 && world.doors.set(d.id, true, actors())) emit('door', { open: true, at: doorSpot(d) });
     }
   }
 

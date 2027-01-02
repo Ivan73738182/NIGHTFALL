@@ -2,8 +2,11 @@
 import { inSafeZone } from '../monster/nav.js';
 import { shelterAt } from '../world/plan/sites.js';
 import { createSoundscape, place } from './soundscape.js';
+import { createCreatures } from './creatures.js';
+import { acoustics } from './spatial.js';
 
-export function createAmbience() {
+/** between(a, b) — стены и двери между точками: за ними звук глуше. */
+export function createAmbience(between = () => []) {
   let ctx = null;
   let master;
   let wind;
@@ -14,8 +17,10 @@ export function createAmbience() {
   let rainFilter;
   let noiseBuffer;
   let hushed = 0;
-  let sfx;      // двери, гром, стуки, огонь
-  let ambient;  // ветер, дождь, ночные птицы, музыка меню
+  let sfx;      // двери, выстрелы, стуки, огонь, машина
+  let ambient;  // ветер, дождь, гром, ночные птицы
+  let beasts;   // шаги и голоса монстров
+  let music;    // музыка меню
   let drone;
   let beds = null;    // вода, листва и свист ветра: громкость и сторона
   let voices = 0;     // разовых звуков природы играет сейчас
@@ -23,19 +28,92 @@ export function createAmbience() {
   let motor = null;   // мотор, шины и дождь по крыше — создаются один раз
   let gear = 0;
   let last = null;    // что было с машиной в прошлый кадр
-  const volume = { sfx: 0.8, music: 0.7 };
+  const creatures = createCreatures();
+  const volume = { master: 0.8, ambient: 0.7, monsters: 0.9, effects: 0.8, music: 0.7 };
+  let spatial = true; // HRTF: слева, справа, спереди, сзади
+  let ear = { x: 0, y: 1.6, z: 0 };
+  let ahead = { x: 0, y: 0, z: -1 };
 
   function applyVolume() {
     if (!ctx) return;
-    sfx.gain.value = volume.sfx * 1.25;
-    ambient.gain.value = volume.music * 1.4;
+    master.gain.value = volume.master * 0.875;
+    sfx.gain.value = volume.effects * 1.25;
+    ambient.gain.value = volume.ambient * 1.4;
+    beasts.gain.value = volume.monsters * 1.25;
+    music.gain.value = volume.music * 1.4;
   }
+
+  /** Уши там же, где глаза, и смотрят туда же. */
+  function hear(pos, right) {
+    ear = { x: pos.x, y: pos.y, z: pos.z };
+    ahead = { x: right.z, y: 0, z: -right.x };
+    const l = ctx.listener;
+    if (l.positionX) {
+      const t = ctx.currentTime;
+      for (const [param, value] of [[l.positionX, ear.x], [l.positionY, ear.y], [l.positionZ, ear.z],
+        [l.forwardX, ahead.x], [l.forwardY, 0], [l.forwardZ, ahead.z], [l.upX, 0], [l.upY, 1], [l.upZ, 0]]) {
+        param.setTargetAtTime(value, t, 0.03);
+      }
+    } else { // старые WebView
+      l.setPosition?.(ear.x, ear.y, ear.z);
+      l.setOrientation?.(ahead.x, 0, ahead.z, 0, 1, 0);
+    }
+  }
+
+  function movePanner(panner, spot) {
+    const y = spot.y ?? ear.y;
+    if (panner.positionX) {
+      panner.positionX.value = spot.x;
+      panner.positionY.value = y;
+      panner.positionZ.value = spot.z;
+    } else panner.setPosition(spot.x, y, spot.z);
+  }
+
+  /** Только направление: громкость по расстоянию и стенам считаем сами. */
+  function panner(spot) {
+    const node = ctx.createPanner();
+    node.panningModel = 'HRTF';
+    node.rolloffFactor = 0;
+    movePanner(node, spot);
+    return node;
+  }
+
+  /**
+   * Вход для звука из точки мира. Возвращает узел, в который играть; через life секунд
+   * он сам отключается. Стены и закрытые двери делают звук тише и глуше.
+   */
+  function at(spot, listener, right, level, bus = ambient, life = 3) {
+    const sound = acoustics(listener, spot, between(spot, listener));
+    const volumeNode = ctx.createGain();
+    volumeNode.gain.value = sound.gain * level;
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = sound.cutoff;
+    let side;
+    if (spatial) side = panner(spot);
+    else {
+      side = ctx.createStereoPanner();
+      side.pan.value = place(listener, right, spot).pan;
+    }
+    volumeNode.connect(low).connect(side).connect(bus);
+    voices += 1;
+    setTimeout(() => {
+      volumeNode.disconnect();
+      low.disconnect();
+      side.disconnect();
+      voices -= 1;
+    }, life * 1000);
+    return volumeNode;
+  }
+
+  /** Вправо от того, куда смотрят уши. */
+  const rightSide = () => ({ x: -ahead.z, z: ahead.x });
 
   /** Низкий тревожный гул для меню. */
   function createDrone() {
     drone = ctx.createGain();
     drone.gain.value = 0;
-    drone.connect(ambient);
+    drone.connect(music);
     for (const [frequency, level] of [[55, 0.5], [55.6, 0.5], [82.4, 0.25], [164.8, 0.06]]) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -53,12 +131,19 @@ export function createAmbience() {
     }
     ctx = new AudioContext();
     master = ctx.createGain();
-    master.gain.value = 0.7;
-    master.connect(ctx.destination);
+    // Ограничитель: выстрел поверх грозы не должен хрипеть.
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -10;
+    limit.knee.value = 8;
+    limit.ratio.value = 12;
+    limit.attack.value = 0.004;
+    limit.release.value = 0.2;
+    master.connect(limit).connect(ctx.destination);
     sfx = ctx.createGain();
     ambient = ctx.createGain();
-    sfx.connect(master);
-    ambient.connect(master);
+    beasts = ctx.createGain();
+    music = ctx.createGain();
+    for (const bus of [sfx, ambient, beasts, music]) bus.connect(master);
     applyVolume();
     createDrone();
 
@@ -173,24 +258,6 @@ export function createAmbience() {
     source.onended = () => gain.disconnect();
   }
 
-  /** Выход для звука, стоящего в точке мира: громкость по расстоянию и сторона. */
-  function at(spot, listener, right, level) {
-    const { gain, pan } = place(listener, right, spot);
-    const volumeNode = ctx.createGain();
-    volumeNode.gain.value = gain * level;
-    const panNode = ctx.createStereoPanner();
-    panNode.pan.value = pan;
-    volumeNode.connect(panNode).connect(ambient);
-    voices += 1;
-    // Самый длинный голос звучит меньше трёх секунд.
-    setTimeout(() => {
-      volumeNode.disconnect();
-      panNode.disconnect();
-      voices -= 1;
-    }, 3000);
-    return volumeNode;
-  }
-
   /** Как звучит каждый голос природы. */
   const VOICES = {
     chirp(out) {
@@ -240,7 +307,38 @@ export function createAmbience() {
     },
   };
 
-  // Android разрешает звук только после касания.
+  /** Шаги и голоса живых существ. */
+  const BODIES = {
+    heavy(out) { // тяжёлый шаг с волочением
+      tone({ from: 85, to: 38, length: 0.18, volume: 0.9, out });
+      burst({ length: 0.12, volume: 0.6, frequency: 420, out });
+      burst({ at: 0.14, length: 0.22, volume: 0.2, frequency: 1500, type: 'bandpass', out });
+    },
+    hoof(out) {
+      burst({ length: 0.05, volume: 0.8, frequency: 900, out });
+      burst({ at: 0.09, length: 0.05, volume: 0.55, frequency: 700, out });
+    },
+    growl(out) {
+      const base = 62 + Math.random() * 18;
+      tone({ type: 'sawtooth', from: base, to: base * 1.4, length: 0.9, volume: 0.6, filter: 320, out });
+      tone({ type: 'sawtooth', from: base * 1.52, to: base * 1.1, at: 0.12, length: 1, volume: 0.4, filter: 620, out });
+      burst({ at: 0.1, length: 0.9, volume: 0.18, frequency: 500, type: 'bandpass', out });
+    },
+    breath(out) {
+      burst({ length: 0.7, volume: 0.22, frequency: 700, type: 'bandpass', out });
+      tone({ type: 'sawtooth', from: 58, to: 50, at: 0.2, length: 0.6, volume: 0.2, filter: 250, out });
+    },
+    snort(out) {
+      burst({ length: 0.16, volume: 0.7, frequency: 900, type: 'bandpass', out });
+      burst({ at: 0.24, length: 0.3, volume: 0.45, frequency: 600, type: 'bandpass', out });
+    },
+    foot(out) {
+      burst({ length: 0.06, volume: 0.42, frequency: 520, out });
+      burst({ at: 0.02, length: 0.09, volume: 0.12, frequency: 2400, type: 'bandpass', out });
+    },
+  };
+
+  // Android разрешает звук только после касания (или кнопки геймпада, см. wake).
   window.addEventListener('pointerdown', start);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) ctx?.suspend();
@@ -252,9 +350,9 @@ export function createAmbience() {
   /** Ответ монстра: сбит — рык с болью и злостью, нет — короткое ворчание. */
   function answer(react, near) {
     if (react === 'stagger') {
-      tone({ type: 'sawtooth', from: 210, to: 65, at: 0.18, length: 0.7, volume: 0.4 * near, filter: 520 });
-      tone({ type: 'sawtooth', from: 150, to: 48, at: 0.24, length: 0.8, volume: 0.25 * near, filter: 300 });
-    } else tone({ type: 'sawtooth', from: 75, to: 60, at: 0.18, length: 0.3, volume: 0.22 * near, filter: 280 });
+      tone({ type: 'sawtooth', from: 210, to: 65, at: 0.18, length: 0.7, volume: 0.4 * near, filter: 520, out: beasts });
+      tone({ type: 'sawtooth', from: 150, to: 48, at: 0.24, length: 0.8, volume: 0.25 * near, filter: 300, out: beasts });
+    } else tone({ type: 'sawtooth', from: 75, to: 60, at: 0.18, length: 0.3, volume: 0.22 * near, filter: 280, out: beasts });
   }
 
   /** Постоянные голоса машины: пока тихо, ничего не стоят на слух. */
@@ -262,7 +360,11 @@ export function createAmbience() {
     const out = ctx.createGain();
     out.gain.value = 0;
     const pan = ctx.createStereoPanner();
-    out.connect(pan).connect(sfx);
+    const flat = ctx.createGain();
+    const round = ctx.createGain();
+    const place3d = panner(ear);
+    out.connect(flat).connect(pan).connect(sfx);
+    out.connect(round).connect(place3d).connect(sfx);
     const low = ctx.createBiquadFilter();
     low.type = 'lowpass';
     low.frequency.value = 500;
@@ -291,7 +393,7 @@ export function createAmbience() {
       source.start();
       return { filter, gain };
     };
-    return { out, pan, low, oscs, tyres: noisy('lowpass', 700), roof: noisy('bandpass', 2600) };
+    return { out, pan, flat, round, place3d, low, oscs, tyres: noisy('lowpass', 700), roof: noisy('bandpass', 2600) };
   }
 
   /** Удар кулаком по дереву. */
@@ -301,11 +403,36 @@ export function createAmbience() {
   }
 
   return {
-    /** Значения 0…1 из настроек. */
-    setVolumes(effects, music) {
-      volume.sfx = effects;
-      volume.music = music;
+    /** Значения 0…1 из настроек: master, ambient, monsters, effects, music. */
+    setVolumes(values) {
+      for (const key of Object.keys(volume)) if (Number.isFinite(values[key])) volume[key] = values[key];
       applyVolume();
+    },
+    /** Объёмный звук (HRTF) или обычное стерео. */
+    setSpatial(on) {
+      spatial = on;
+    },
+    /** Кнопка геймпада вместо касания. */
+    wake() {
+      if (!ctx || ctx.state === 'suspended') start();
+    },
+    /**
+     * Шаги и рычание. world: { monster, ram, players } — см. creatures.js.
+     * Вызывать после update: он ставит уши на место.
+     */
+    creatures(dt, world) {
+      if (!ctx || ctx.state !== 'running') return;
+      for (const e of creatures.update(dt, { ear, ...world })) {
+        const beast = e.kind !== 'foot';
+        if (e.self) {
+          // Свои шаги звучат под ногами, без стороны.
+          const own = ctx.createGain();
+          own.gain.value = e.level * 0.4;
+          own.connect(sfx);
+          BODIES.foot(own);
+          setTimeout(() => own.disconnect(), 600);
+        } else if (voices < 14) BODIES[e.kind](at(e.pos, ear, rightSide(), e.level * 1.6, beast ? beasts : sfx, 2));
+      }
     },
     /** Звуки главного меню: ветер, гул, сверчки и сова. */
     menu(dt) {
@@ -331,23 +458,29 @@ export function createAmbience() {
       const distance = Math.hypot(at.x - listener.x, at.y - listener.y, at.z - listener.z);
       const volume = Math.max(0.12, Math.min(0.9, 4 / (distance + 2)));
       const side = place(listener, right, at).pan;
+      const spot = at;
       /** Свой выход на каждый удар: из подвала глухо, шаги переходят с места на место. */
-      const from = (pan, muffle) => {
-        const panner = ctx.createStereoPanner();
-        panner.pan.value = Math.max(-1, Math.min(1, pan));
+      const from = (shift, muffled) => {
+        let pan;
+        if (spatial) {
+          pan = panner({ x: spot.x + right.x * shift * 4, y: spot.y, z: spot.z + right.z * shift * 4 });
+        } else {
+          pan = ctx.createStereoPanner();
+          pan.pan.value = Math.max(-1, Math.min(1, side + shift));
+        }
         const low = ctx.createBiquadFilter();
         low.type = 'lowpass';
-        low.frequency.value = muffle;
-        low.connect(panner).connect(sfx);
-        setTimeout(() => panner.disconnect(), 6000);
+        low.frequency.value = muffled;
+        low.connect(pan).connect(beasts);
+        setTimeout(() => pan.disconnect(), 6000);
         return low;
       };
       if (type === 'knock') {
-        const out = from(side, 3000);
+        const out = from(0, 3000);
         for (const t of [0, 0.55, 1.1]) thump(t, volume, 130, out);
       }
       if (type === 'basement') {
-        const out = from(side, 320);
+        const out = from(0, 320);
         for (const t of [0, 0.8, 1.15]) thump(t, Math.min(0.9, volume * 1.3), 70, out);
       }
       if (type === 'steps') {
@@ -355,29 +488,40 @@ export function createAmbience() {
         const way = Math.random() < 0.5 ? 1 : -1;
         let t = 0;
         for (let i = 0; i < 7; i++) {
-          thump(t, volume * (i % 2 ? 0.45 : 0.6), 80 + Math.random() * 20, from(side + way * (i - 3) * 0.22, 700));
+          thump(t, volume * (i % 2 ? 0.45 : 0.6), 80 + Math.random() * 20, from(way * (i - 3) * 0.22, 700));
           t += 0.56 + Math.random() * 0.14;
         }
-        tone({ type: 'sawtooth', from: 80, to: 120, at: t, length: 0.8, volume: volume * 0.2, filter: 600 });
+        tone({ type: 'sawtooth', from: 80, to: 120, at: t, length: 0.8, volume: volume * 0.2, filter: 600, out: beasts });
       }
     },
     thunder() {
       scape.duck();
       if (!ctx || ctx.state !== 'running') return;
       const cutoff = indoors ? 220 : 600;
-      burst({ at: 0.6, length: 2.8, volume: indoors ? 0.5 : 0.9, frequency: cutoff });
-      burst({ at: 1.3, length: 2.2, volume: 0.4, frequency: cutoff / 2 });
+      // Гром приходит с какой-то стороны неба.
+      const angle = Math.random() * Math.PI * 2;
+      const sky = { x: ear.x + Math.sin(angle) * 60, y: ear.y + 30, z: ear.z + Math.cos(angle) * 60 };
+      let out = ambient;
+      if (spatial) {
+        out = panner(sky);
+        out.connect(ambient);
+        const node = out;
+        setTimeout(() => node.disconnect(), 5000);
+      }
+      burst({ at: 0.6, length: 2.8, volume: indoors ? 0.5 : 0.9, frequency: cutoff, out });
+      burst({ at: 1.3, length: 2.2, volume: 0.4, frequency: cutoff / 2, out });
     },
     /** Взмах, а если попал — удар по телу или по дереву. */
     swing(hit, spot, listener, own, react) {
       if (!ctx || ctx.state !== 'running') return;
       const distance = Math.hypot(spot.x - listener.x, spot.y - listener.y, spot.z - listener.z);
       const near = own ? 1 : Math.min(1, 4 / (distance + 2));
+      const out = own ? sfx : at(spot, listener, rightSide(), 1.4, sfx);
       // Свой взмах уже прозвучал по нажатию.
-      if (!own) burst({ length: 0.18, volume: 0.25 * near, frequency: 1400, type: 'bandpass' });
-      if (hit === 'wall') thump(0.12, 0.6 * near, 160);
+      if (!own) burst({ length: 0.18, volume: 0.25, frequency: 1400, type: 'bandpass', out });
+      if (hit === 'wall') thump(0.12, 0.6, 160, out);
       if (hit === 'monster') {
-        thump(0.12, 0.8 * near, 80);
+        thump(0.12, 0.8, 80, out);
         answer(react, near);
       }
     },
@@ -392,17 +536,20 @@ export function createAmbience() {
       scape.duck();
       const distance = Math.hypot(spot.x - listener.x, spot.y - listener.y, spot.z - listener.z);
       const near = own ? 1 : Math.max(0.1, Math.min(1, 8 / (distance + 4)));
-      burst({ length: 0.22, volume: 0.9 * near, frequency: own ? 3200 : 1200 });
-      tone({ from: 160, to: 40, length: 0.18, volume: 0.7 * near });
-      burst({ at: 0.25, length: 0.9, volume: 0.16 * near, frequency: 600 });
+      // Чужой выстрел слышно далеко, и понятно, откуда.
+      const out = own ? sfx : at(spot, listener, rightSide(), Math.min(2.4, 1.2 + distance / 20), sfx);
+      burst({ length: 0.22, volume: 1, frequency: own ? 3200 : 1200, out });
+      tone({ from: 160, to: 40, length: 0.18, volume: 0.8, out });
+      burst({ at: 0.25, length: 0.9, volume: 0.18, frequency: 600, out });
       if (hit === 'monster') answer(react, near);
     },
     /** Магазин вышел, вошёл, затвор. */
     reload(spot, listener, own) {
       if (!ctx || ctx.state !== 'running') return;
       const near = own ? 1 : Math.min(1, 3 / (Math.hypot(spot.x - listener.x, spot.z - listener.z) + 1));
-      for (const [at, frequency] of [[0.15, 1500], [0.85, 2200], [1.3, 3000]]) {
-        burst({ at, length: 0.05, volume: 0.45 * near, frequency, type: 'bandpass' });
+      const out = own ? sfx : at(spot, listener, rightSide(), 1.4, sfx);
+      for (const [when, frequency] of [[0.15, 1500], [0.85, 2200], [1.3, 3000]]) {
+        burst({ at: when, length: 0.05, volume: own ? 0.45 * near : 0.45, frequency, type: 'bandpass', out });
       }
     },
     /** Щелчок пустого пистолета. */
@@ -436,6 +583,10 @@ export function createAmbience() {
       motor.low.frequency.setTargetAtTime(view.inside ? 260 + speed * 30 : 420 + speed * 60, now, 0.1);
       motor.out.gain.setTargetAtTime(running ? (0.09 + Math.min(speed, 10) * 0.011) * near : 0, now, running ? 0.12 : 0.3);
       motor.pan.pan.setTargetAtTime(view.inside ? 0 : pan, now, 0.1);
+      const round = spatial && !view.inside;
+      motor.flat.gain.value = round ? 0 : 1;
+      motor.round.gain.value = round ? 1 : 0;
+      movePanner(motor.place3d, { x: state.x, y: state.y + 1, z: state.z });
 
       // Шины: по гравию и грязи шуршат сильнее и глуше; в заносе визжат.
       const rough = view.surface === 'ground' ? 1.7 : view.surface === 'mud' ? 1.5 : 1;
@@ -474,7 +625,7 @@ export function createAmbience() {
     /** Баран: хриплое блеяние перед рывком, топот, удар. */
     ram(kind, spot, listener, right) {
       if (!ctx || ctx.state !== 'running' || voices > 10) return;
-      const out = at(spot, listener, right, 1.6);
+      const out = at(spot, listener, right, 1.6, beasts);
       if (kind === 'alert') {
         // Дрожащее «бе-е-е»: короткие куски друг за другом.
         for (let i = 0; i < 8; i++) {
@@ -500,10 +651,9 @@ export function createAmbience() {
     },
     horn(spot, listener) {
       if (!ctx || ctx.state !== 'running') return;
-      const distance = Math.hypot(spot.x - listener.x, spot.z - listener.z);
-      const near = Math.max(0.08, Math.min(1, 10 / (distance + 6)));
+      const out = at(spot, listener, rightSide(), 2, sfx, 1);
       for (const frequency of [392, 494]) {
-        tone({ type: 'square', from: frequency, length: 0.55, volume: 0.13 * near, filter: frequency * 2 });
+        tone({ type: 'square', from: frequency, length: 0.55, volume: 0.13, filter: frequency * 2, out });
       }
     },
     /** Три удара молотком. */
@@ -512,16 +662,25 @@ export function createAmbience() {
       for (const t of [0, 0.22, 0.44]) thump(t, 0.4, 220);
     },
     /** Щелчок ручки, скрип петель и хлопок при закрытии. */
-    door(opening) {
-      if (!ctx) return;
-      tone({ type: 'square', from: 900, to: 300, length: 0.05, volume: 0.05 });
-      tone({ type: 'sawtooth', from: opening ? 110 : 190, to: opening ? 210 : 90, at: 0.05, length: 0.5, volume: 0.12, filter: 800 });
-      if (!opening) tone({ from: 130, to: 45, at: 0.52, length: 0.14, volume: 0.35 });
+    door(opening, spot) {
+      if (!ctx || ctx.state !== 'running') return;
+      // Сама дверь, за которой стоит звук, не должна глушить его: точка чуть в сторону слушателя.
+      let out = sfx;
+      if (spot) {
+        const dx = ear.x - spot.x;
+        const dz = ear.z - spot.z;
+        const d = Math.hypot(dx, dz) || 1;
+        out = at({ x: spot.x + (dx / d) * 0.3, y: spot.y, z: spot.z + (dz / d) * 0.3 }, ear, rightSide(), 1.5, sfx, 1);
+      }
+      tone({ type: 'square', from: 900, to: 300, length: 0.05, volume: 0.05, out });
+      tone({ type: 'sawtooth', from: opening ? 110 : 190, to: opening ? 210 : 90, at: 0.05, length: 0.5, volume: 0.12, filter: 800, out });
+      if (!opening) tone({ from: 130, to: 45, at: 0.52, length: 0.14, volume: 0.35, out });
     },
     /** right — направление «вправо» от камеры: по нему раскладываем звуки по ушам. */
     update(dt, pos, home, right = { x: 1, z: 0 }) {
       if (!ctx || ctx.state !== 'running') return;
       drone.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+      hear(pos, right);
       indoors = inSafeZone(pos.x, pos.z) || shelterAt(pos.x, pos.z);
       const { weather, fuel, time } = home.data;
       const wet = weather === 'storm' ? 0.22 : weather === 'rain' ? 0.12 : 0;
@@ -533,8 +692,10 @@ export function createAmbience() {
       if (fuel > 0 && fireAway < 9 && (crackleIn -= dt) <= 0) {
         crackleIn = 0.04 + Math.random() * 0.22;
         const near = 1 - fireAway / 9;
-        burst({ length: 0.03 + Math.random() * 0.05, volume: 0.25 * near * Math.random(), frequency: 1800, type: 'highpass' });
-        burst({ length: 0.3, volume: 0.12 * near, frequency: 260 });
+        const out = at({ x: -7.3, y: 1, z: -11.5 }, pos, right, 1, sfx, 1);
+        const level = near * Math.min(2.5, (fireAway + 4) / 7); // at() уже ослабил по расстоянию
+        burst({ length: 0.03 + Math.random() * 0.05, volume: 0.25 * level * Math.random(), frequency: 1800, type: 'highpass', out });
+        burst({ length: 0.3, volume: 0.12 * level, frequency: 260, out });
       }
       hushed = Math.max(0, hushed - dt);
       const sound = scape.update(dt, {

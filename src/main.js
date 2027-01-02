@@ -39,6 +39,8 @@ import { createRadioUI } from './ui/radio.js';
 import { RADIO } from './game/radio.js';
 import { nightVision } from './world/plan/cameras.js';
 import { DESK } from './world/plan/cameras.js';
+import { createVr } from './vr/mode.js';
+import { VR_QUALITY } from './vr/stereo.js';
 
 /** localStorage может быть недоступен — тогда игра работает без сохранений. */
 const storage = {
@@ -63,8 +65,9 @@ const { world, home, car, monster, ram, director, items } = session;
 const {
   scene, update: updateScene, flash, refresh: refreshLight, setQuality,
 } = createScene(world, renderer, QUALITY[booted].liteModels);
-const ambience = createAmbience();
+const ambience = createAmbience((a, b) => world.between?.(a, b) ?? world.boxes);
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 70);
+let vr = null; // режим очков создаётся после меню
 const updateCamera = createCameraRig(camera, world.boxes);
 const controls = createTouchControls(document.querySelector('#hud'));
 const monsterModel = createMonsterModel(scene);
@@ -259,7 +262,8 @@ function updatePrompt() {
   useButton.hidden = !focused;
   if (!focused) return;
   useButton.classList.toggle('info', !focused.run);
-  const key = settings.controls === 'desktop' && focused.run ? 'E · ' : '';
+  const name = settings.controls === 'desktop' ? 'E' : vr?.active ? settings.padMap.use : '';
+  const key = name && focused.run ? `${name} · ` : '';
   if (useButton.textContent !== key + focused.text) useButton.textContent = key + focused.text;
 }
 
@@ -322,7 +326,7 @@ function handle(events) {
       const side = camera.matrixWorld.elements;
       ambience.ram(e.kind, e.at, camera.position, { x: side[0], z: side[2] });
     }
-    else if (e.type === 'door') ambience.door(e.open);
+    else if (e.type === 'door') ambience.door(e.open, e.at);
     else if (e.type === 'craft') ambience.craft();
     else if (e.type === 'swing') ambience.swing(e.hit, e.at, camera.position, e.by === self, e.react);
     else if (e.type === 'shot') ambience.shot(e.hit, e.at, camera.position, e.by === self, e.react);
@@ -504,14 +508,19 @@ let scale = 1;
 
 /** Разрешение картинки с учётом автоподстройки. */
 function sharpness() {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY[settings.quality].pixelRatio) * scale);
+  const glasses = vr?.active ? VR_QUALITY[settings.vrQuality].pixels : 1;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY[settings.quality].pixelRatio) * scale * glasses);
   resize();
 }
 
 function applySettings() {
   const quality = QUALITY[settings.quality];
   LOOK.sensitivity = LOOK_BASE * settings.sensitivity;
-  ambience.setVolumes(settings.sfx, settings.music);
+  ambience.setVolumes({
+    master: settings.master, ambient: settings.ambient, monsters: settings.monsters,
+    effects: settings.sfx, music: settings.music,
+  });
+  ambience.setSpatial(settings.spatial);
   // Качество пересобирает шейдеры, поэтому только когда оно действительно сменилось.
   if (settings.quality !== applied) {
     applied = settings.quality;
@@ -770,6 +779,42 @@ function resume() {
   setMode('game');
 }
 
+/** Быстрый слот по кругу: крестовина геймпада. */
+function cycleSlot(step) {
+  const from = me.inventory.held ?? (step > 0 ? -1 : 3);
+  for (let n = 1; n <= 3; n++) {
+    const index = (from + step * n + 6) % 3;
+    if (me.inventory.slots[index]) return act({ type: 'select', index });
+  }
+  return null;
+}
+
+/** То же, что кнопка «действие» и клавиша E. */
+function interact() {
+  if (atDesk()) act({ type: 'stand' });
+  else if (seatIndex() >= 0) act({ type: 'exit' });
+  else useFocused();
+}
+
+const PAD_PRESS = {
+  jump: () => controls.jump(),
+  crouch: () => controls.toggleCrouch(),
+  use: interact,
+  torch: () => act({ type: 'torch' }),
+  extra: () => (seatIndex() === 0 ? horn() : reload()),
+  attack: () => { if (!strike()) interact(); },
+  pause: () => pause(),
+  menu: () => bagUI.toggle(),
+};
+
+/** Кнопка слоя меню: часть слушает касание, часть — щелчок. */
+function tap(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return;
+  el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 99 }));
+  el.click();
+}
+
 const menu = createMenu({
   lan: lan.available,
   slots: (kind) => slots.list(kind),
@@ -790,10 +835,52 @@ const menu = createMenu({
     menu.show('main');
   },
   settings: () => settings,
-  change(key, value) {
-    settings = normalize({ ...settings, [key]: value });
-    saveSettings(storage, settings);
-    applySettings();
+  change: changeSetting,
+});
+
+function changeSetting(key, value) {
+  settings = normalize({ ...settings, [key]: value });
+  saveSettings(storage, settings);
+  applySettings();
+}
+
+vr = createVr({
+  renderer,
+  scene,
+  camera,
+  settings: () => settings,
+  change: changeSetting,
+  mode: () => mode,
+  changed: sharpness,
+  wake: () => ambience.wake(),
+  game: {
+    move: (x, y) => controls.pad(x, y),
+    turn: (yaw, pitch) => (mode === 'game' ? controls.spin(yaw, pitch) : null),
+    run: (on) => controls.padRun(on),
+    press: (action) => PAD_PRESS[action]?.(),
+    dpad(side) {
+      if (atDesk()) {
+        if (side === 'left' || side === 'right') cctv.select(side === 'left' ? -1 : 1);
+      } else if (side === 'left' || side === 'right') cycleSlot(side === 'left' ? -1 : 1);
+      else if (side === 'up' && net) tap('#btn-radio');
+      else if (side === 'down' && downedNow()) spectateNext();
+    },
+  },
+  menu: {
+    back(layer) {
+      if (layer?.id === 'craft') tap('#craft-close');
+      else if (layer?.id === 'backpack') tap('#bag-close');
+      else if (layer?.id === 'radio-menu') layer.hidden = true;
+      else if (layer?.id === 'menu') {
+        if (menu.current() === 'pause') resume();
+        else tap('#menu [data-screen]:not([hidden]) .back');
+      }
+    },
+    pause() {
+      if (mode === 'game' && bagUI.isOpen()) bagUI.close();
+      else if (mode === 'game') pause();
+      else if (mode === 'paused' && menu.current() === 'pause') resume();
+    },
   },
 });
 
@@ -950,7 +1037,7 @@ function tick(command) {
 /** Отрисовка кадра. На слабых телефонах выключенный фонарь не должен стоить ничего. */
 function draw(started) {
   if (QUALITY[booted].liteModels) torchLight.visible = torchLight.intensity > 0;
-  renderer.render(scene, camera);
+  if (!vr.render()) renderer.render(scene, camera);
   busy += performance.now() - started;
 }
 
@@ -963,16 +1050,19 @@ renderer.setAnimationLoop((now) => {
   const started = performance.now();
   countFrame(now);
   finishLoading();
-  // В комнате мир не останавливается, пока открыто меню.
-  if (mode !== 'game' && !net) {
+  vr.frame(dt);
+  vr.lens(dt);
+  // В комнате мир не останавливается, пока открыто меню. Одиночная игра ждёт и геймпад.
+  if (!net && (mode !== 'game' || vr.waiting)) {
     if (mode === 'menu') renderMenu(now, dt);
+    else accumulator = 0;
     draw(started);
     return;
   }
   if (net?.role !== 'guest' && (autosaveIn -= dt) <= 0) save();
   accumulator += dt;
   while (accumulator >= TICK) {
-    tick(mode === 'game' ? controls.readCommand() : { ...IDLE, yaw: controls.look.yaw });
+    tick(mode === 'game' && !vr.waiting ? controls.readCommand() : { ...IDLE, yaw: controls.look.yaw });
     accumulator -= TICK;
   }
   const guest = net?.role === 'guest';
@@ -1056,6 +1146,16 @@ renderer.setAnimationLoop((now) => {
   const side = camera.matrixWorld.elements;
   // Слышно всегда там, где сидит игрок, а не там, где камера.
   ambience.update(dt, atDesk() ? me.body.pos : camera.position, home, { x: side[0], z: side[2] });
+  ambience.creatures(dt, {
+    monster: { pos: monsterSmooth, state: monster.state },
+    ram: { pos: ramSmooth, state: ram.state },
+    players: [...session.players.values()]
+      .filter((p) => p.online && p.vitals.state === 'alive' && car.seatOf(p.id) < 0 && !p.desk)
+      .map((p) => ({
+        id: p.id, self: p.id === self, crouching: p.body.crouching,
+        pos: p.id === self ? smooth : netPose(p.id) ?? p.body.pos,
+      })),
+  });
   ambience.car(dt, car.state, camera.position, {
     right: { x: side[0], z: side[2] }, inside: seatIndex() >= 0, wet,
     surface: surfaceAt(car.state.x, car.state.z, wet),

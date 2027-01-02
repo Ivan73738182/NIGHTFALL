@@ -14,6 +14,8 @@ writeFileSync(
 
 import android.graphics.Color;
 import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -25,11 +27,24 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LanPlugin.class); // игра по Wi-Fi
         registerPlugin(MousePlugin.class); // захват мыши
+        registerPlugin(GamepadPlugin.class); // геймпад для VR
         super.onCreate(savedInstanceState);
         // Пока грузится игра, вокруг не должно быть серых полос.
         getWindow().getDecorView().setBackgroundColor(Color.rgb(5, 7, 10));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideBars();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        GamepadPlugin pad = GamepadPlugin.active;
+        return (pad != null && pad.key(event)) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        GamepadPlugin pad = GamepadPlugin.active;
+        return (pad != null && pad.motion(event)) || super.dispatchGenericMotionEvent(event);
     }
 
     @Override
