@@ -1,6 +1,9 @@
 // Пистолет: объёмные детали с фасками и «нарисованным» светом в цветах вершин.
 // Один меш на весь пистолет. Чистые числа, без Three.js.
+// Система сборки — shapebuilder.js.
 // Система координат предмета: ствол смотрит в −Z, рукоять внизу у +Z.
+
+import { createShape } from './shapebuilder.js';
 
 const STEEL = 0x9aa3b0;
 const DARK = 0x363b44;
@@ -39,72 +42,9 @@ const PIECES = [
   ...[[0.03, 0.036], [0.048, 0.002]].map(([z, y]) => ({ color: LIGHT, half: 0.0215, bevel: 0.001, outline: rect(z, z + 0.006, y, y + 0.006) })),
 ];
 
-const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-const LIGHT_DIR = [0.45, 0.82, 0.36];
-
-/** Сдвигает контур внутрь на d: там начинается плоская боковая грань. */
-function inset(outline, d) {
-  if (!d) return outline;
-  const n = outline.length;
-  let area = 0;
-  for (let i = 0; i < n; i++) area += outline[i][0] * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * outline[i][1];
-  const side = Math.sign(area);
-  const normal = (a, b) => {
-    const dz = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const l = Math.hypot(dz, dy) || 1;
-    return [(-dy / l) * side, (dz / l) * side];
-  };
-  return outline.map((p, i) => {
-    const a = normal(outline[(i + n - 1) % n], p);
-    const b = normal(p, outline[(i + 1) % n]);
-    const k = d / Math.max(0.35, 1 + a[0] * b[0] + a[1] * b[1]);
-    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
-  });
-}
-
 /** → { positions, colors }: по три вершины на треугольник, цвет уже с тенью. */
 export function pistolMesh() {
-  const positions = [];
-  const colors = [];
-  for (const { outline, half, bevel, color, x = 0 } of PIECES) {
-    const n = outline.length;
-    const inner = inset(outline, bevel);
-    const centre = [x, outline.reduce((s, p) => s + p[1], 0) / n, outline.reduce((s, p) => s + p[0], 0) / n];
-    const rgb = [(color >> 16) & 255, (color >> 8) & 255, color & 255].map((c) => c / 255);
-    const triangle = (a, b, c) => {
-      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-      const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-      let nx = u[1] * v[2] - u[2] * v[1];
-      let ny = u[2] * v[0] - u[0] * v[2];
-      let nz = u[0] * v[1] - u[1] * v[0];
-      const l = Math.hypot(nx, ny, nz);
-      if (l < 1e-12) return;
-      const out = nx * ((a[0] + b[0] + c[0]) / 3 - centre[0]) + ny * ((a[1] + b[1] + c[1]) / 3 - centre[1]) +
-        nz * ((a[2] + b[2] + c[2]) / 3 - centre[2]);
-      if (out < 0) {
-        [b, c] = [c, b];
-        nx = -nx; ny = -ny; nz = -nz;
-      }
-      const lit = Math.max(0, (nx * LIGHT_DIR[0] + ny * LIGHT_DIR[1] + nz * LIGHT_DIR[2]) / l);
-      const shade = 0.52 + 0.55 * lit;
-      for (const point of [a, b, c]) {
-        positions.push(...point);
-        colors.push(...rgb.map((value) => linear(Math.min(1, value * shade))));
-      }
-    };
-    const ring = (points, at) => points.map(([z, y]) => [x + at, y, z]);
-    const rings = [ring(inner, -half), ring(outline, -half + bevel), ring(outline, half - bevel), ring(inner, half)];
-    for (let r = 0; r < 3; r++) {
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        triangle(rings[r][i], rings[r][j], rings[r + 1][j]);
-        triangle(rings[r][i], rings[r + 1][j], rings[r + 1][i]);
-      }
-    }
-    for (const cap of [rings[0], rings[3]]) {
-      for (let i = 1; i < n - 1; i++) triangle(cap[0], cap[i], cap[i + 1]);
-    }
-  }
-  return { positions: new Float32Array(positions), colors: new Float32Array(colors) };
+  const shape = createShape();
+  for (const { x = 0, ...piece } of PIECES) shape.plate({ ...piece, at: x });
+  return shape.mesh();
 }

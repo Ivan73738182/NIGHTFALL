@@ -163,9 +163,32 @@ test('упавшего поднимают аптечкой, таймер общ�
   const found = r.session.prompt('me');
   assert.equal(found.key, `revive:${g.id}`);
   r.session.act('me', { type: 'use', key: found.key });
-  r.run(0.2);
+  r.run(3);
+  assert.equal(g.me().vitals.state, 'downed', 'подъём не мгновенный');
+  assert.ok(r.session.prompt('me').progress > 0.4);
+  assert.ok(g.mirror.players.get('me').care.left < 4, 'гость видит, что его поднимают');
+  r.run(3.5);
   assert.deepEqual([g.me().vitals.state, g.me().vitals.health], ['alive', 20]);
   assert.equal(host.inventory.slots.some((i) => i?.kind === 'medkit'), false);
+});
+
+test('отошёл — подъём прерван, аптечка цела', () => {
+  const r = room(1);
+  const [g] = r.list;
+  const host = r.session.players.get('me');
+  const remote = r.session.players.get(g.id);
+  place(host, -3, -11.5);
+  place(remote, -3, -12.3);
+  place(g.me(), -3, -12.3);
+  Object.assign(remote.vitals, { health: 0, state: 'downed', downLeft: 120 });
+  r.run(0.2);
+  r.session.act('me', { type: 'use', key: `revive:${g.id}` });
+  r.run(2);
+  place(host, -3, -9);
+  r.run(6);
+  assert.equal(remote.vitals.state, 'downed');
+  assert.equal(host.care, null);
+  assert.ok(host.inventory.slots.some((i) => i?.kind === 'medkit'));
 });
 
 test('через две минуты без помощи — смерть, действия запрещены', () => {

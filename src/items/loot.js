@@ -158,6 +158,27 @@ export function scatterLoot(items, seed) {
   hideGun(stash, rnd);
 }
 
+/**
+ * Новая ночь прожита: в обысканных и пустых шкафах и ящиках снова что-то есть, на столах
+ * появляются вещи. Что ещё не взято (и пистолет), остаётся лежать.
+ */
+export function restockLoot(items, seed) {
+  const rnd = createRandom(seed);
+  const { stash, searched, dropped } = items.state;
+  for (const c of CONTAINERS) {
+    if (stash[c.id]?.length) continue;
+    delete searched[c.id];
+    if (rnd() < 0.45) continue;
+    const list = [pick(TABLES[c.table], rnd())];
+    if (rnd() < 0.18) list.push(pick(TABLES[c.table], rnd()));
+    stash[c.id] = list;
+  }
+  for (const top of TOPS) {
+    const taken = dropped.some((d) => Math.hypot(d.pos.x - top.x, d.pos.z - top.z) < 0.4 && Math.abs(d.pos.y - top.y) < 0.4);
+    if (!taken && rnd() < 0.2) items.spawn(pick(TABLES[top.table], rnd()), { x: top.x, y: top.y, z: top.z }, rnd(0, Math.PI * 2));
+  }
+}
+
 /** Один пистолет на мир и немного патронов к нему — в доме лесника. */
 function hideGun(stash, rnd) {
   const ranger = BUILDINGS.find((b) => b.type === 'ranger');

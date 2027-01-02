@@ -801,3 +801,9 @@ html, body {
 body.vr #hud, body.vr #menu, body.vr #backpack, body.vr #craft, body.vr #downed { opacity: 0; }
 body.vr #hud, body.vr #hud *, body.vr #menu, body.vr #menu *, body.vr #backpack, body.vr #backpack *,
 body.vr #craft, body.vr #craft *, body.vr #downed, body.vr #downed * { pointer-events: none !important; }
+
+/* перевязка: полоска заполняется на кнопке */
+.use.info.care { color: #eef2fb; border-color: #8fd8a0; background: linear-gradient(90deg, rgba(70, 160, 100, 0.6) var(--progress), rgba(8, 11, 18, 0.65) var(--progress)); }
+
+/* цветные значки фонарика и оружия */
+.slot img.art { width: 82%; height: 82%; object-fit: contain; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.8)); }

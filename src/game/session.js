@@ -9,8 +9,9 @@ import { findInteraction } from '../home/interactions.js';
 import { DESK, nearDesk } from '../world/plan/cameras.js';
 import { createHome } from '../home/state.js';
 import { heldItem, ITEMS, label, moveItem, removeItem, selectSlot, takeOne, toggleTorch } from '../items/inventory.js';
-import { containerAt, scatterLoot } from '../items/loot.js';
+import { containerAt, restockLoot, scatterLoot } from '../items/loot.js';
 import { createItemWorld, giveItem, HAND_REACH, reviveAlly } from '../items/world.js';
+import { CARE, interrupted, progress, startCare } from './care.js';
 import { armedWith, GUN, gunOf } from '../items/weapons.js';
 import { shotHit, strikeHit } from './melee.js';
 import { createMonster } from '../monster/brain.js';
@@ -85,6 +86,7 @@ export function createSession() {
       radioWait: 0, // пауза между сигналами по рации
       desk: false, // сидит за компьютером
       pan: null,   // поворот камеры, за которой смотрит
+      care: null,  // идёт перевязка (game/care.js)
     };
   }
 
@@ -97,6 +99,7 @@ export function createSession() {
       p.epoch += 1;
       p.ack = 0;
       p.desk = false;
+      p.care = null;
     } else {
       p = newPlayer(id, color);
       players.set(id, p);
@@ -185,6 +188,11 @@ export function createSession() {
     const inv = p.inventory;
     const { yaw } = p.look;
 
+    if (p.care) {
+      const verb = p.care.kind === 'revive' ? 'Поднимаю союзника' : 'Перевязываюсь';
+      return { key: 'care', text: `${verb}… ${Math.floor(progress(p.care) * 100)}%`, progress: progress(p.care) };
+    }
+
     const fallen = online().find((o) => o !== p && o.vitals.state === 'downed' && near(p, o));
     if (fallen) {
       if (!inv.slots.some((i) => i?.kind === 'medkit')) return { key: 'revive', text: 'Нужна аптечка, чтобы поднять' };
@@ -192,9 +200,8 @@ export function createSession() {
         key: `revive:${fallen.id}`,
         text: 'Поднять союзника',
         run: () => {
-          if (!reviveAlly(view(p), view(fallen))) return;
-          say('Тебя подняли. Здоровье 20', fallen.id);
-          say('Союзник снова на ногах', p.id);
+          p.care = startCare('revive', p, fallen.id);
+          say('Тебя поднимают…', fallen.id);
         },
       };
     }
@@ -308,8 +315,7 @@ export function createSession() {
         key: 'heal',
         text: 'Перевязаться',
         run: () => {
-          p.vitals.health = Math.min(VITALS.maxHealth, p.vitals.health + HEAL);
-          takeOne(inv, inv.held);
+          p.care = startCare('heal', p, p.id);
         },
       };
     }
@@ -567,6 +573,37 @@ export function createSession() {
     }
   }
 
+  /** Перевязки идут своим временем; решает только хозяин мира. */
+  function tickCare(dt) {
+    for (const p of online()) {
+      const { care } = p;
+      if (!care) continue;
+      const target = players.get(care.target);
+      const ok = care.kind === 'heal'
+        ? heldItem(p.inventory)?.kind === 'medkit' && seatOf(p) < 0 && !p.desk
+        : Boolean(target?.online) && target.vitals.state === 'downed' && near(p, target)
+          && p.inventory.slots.some((i) => i?.kind === 'medkit');
+      const why = interrupted(p, ok);
+      if (why) {
+        p.care = null;
+        say(why === 'moved' ? 'Перевязка прервана: ты отошёл' : 'Перевязка прервана', p.id);
+        continue;
+      }
+      // Пока поднимают, время упавшего не уходит.
+      if (care.kind === 'revive') target.vitals.downLeft = Math.min(VITALS.downTime, target.vitals.downLeft + dt);
+      if ((care.left -= dt) > 0) continue;
+      p.care = null;
+      if (care.kind === 'heal') {
+        p.vitals.health = Math.min(VITALS.maxHealth, p.vitals.health + HEAL);
+        takeOne(p.inventory, p.inventory.held);
+        say('Перевязка готова', p.id);
+      } else if (reviveAlly(view(p), view(target))) {
+        say(`Тебя подняли. Здоровье ${VITALS.reviveHealth}`, target.id);
+        say('Союзник снова на ногах', p.id);
+      }
+    }
+  }
+
   /** Кто стоит на пути: другие игроки на ногах и звери. */
   function bodiesNear(self) {
     const list = [];
@@ -685,12 +722,15 @@ export function createSession() {
     for (const type of home.update(dt, torches, Boolean(watcher))) {
       if (type === 'thunder') emit('thunder');
       else emit('home', { name: type });
+      // Прожита ещё одна ночь: припасы в домах появляются снова.
+      if (type === 'morning') restockLoot(items, Math.floor(Math.random() * 1e9));
       // Каждое утро в гараже появляется канистра, если запас кончился.
       const inGarage = (d) => d.item.kind === 'fuel' && Math.hypot(d.pos.x - CANISTERS[0].x, d.pos.z - CANISTERS[0].z) < 6;
       if (type === 'morning' && !items.state.dropped.some(inGarage)) {
         items.spawn('fuel', CANISTERS[0]);
       }
     }
+    tickCare(dt);
     breakDoors();
     freeBeasts();
     world.doors.update(dt, [...actors(), ...car.bodyPoints()]);
@@ -826,6 +866,7 @@ export function createSession() {
         inventory: p.inventory,
         swing: p.swing,
         desk: p.desk,
+        care: p.care,
         health: p.vitals.health,
         state: p.vitals.state,
         downLeft: p.vitals.downLeft,
@@ -868,6 +909,7 @@ export function createSession() {
       p.ack = s.ack;
       p.swing = s.swing;
       p.desk = s.desk;
+      p.care = s.care ?? null;
       p.inventory = s.inventory;
       Object.assign(p.vitals, { health: s.health, state: s.state, downLeft: s.downLeft, safe: s.safe });
       // Своё положение берём у хоста только после переноса (машина, перезапуск).
@@ -886,7 +928,7 @@ export function createSession() {
     return {
       id, color, online: true, remote: true, body: createPlayer(world.spawn),
       look: { yaw: 0, pitch: 0 }, vitals: createVitals(), inventory: { slots: [], held: null },
-      drive: { throttle: 0, steer: 0 }, epoch: 0, ack: 0, swing: 0, attackWait: 0, desk: false,
+      drive: { throttle: 0, steer: 0 }, epoch: 0, ack: 0, swing: 0, attackWait: 0, desk: false, care: null,
     };
   }
 
@@ -914,6 +956,7 @@ export function createSession() {
       p.vitals = createVitals();
       p.inventory = items.loadout();
       p.desk = false;
+      p.care = null;
       p.epoch += 1;
       emit('teleport', { to: p.id, pos: { ...p.body.pos }, yaw: p.look.yaw, pitch: 0, seat: -1, epoch: p.epoch });
     }

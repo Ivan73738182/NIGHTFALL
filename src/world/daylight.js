@@ -20,6 +20,7 @@ export function createDaylight(scene, hemi, sun, renderer) {
   let flash = 0;
   let dim = 1;
   let fogMin = 0;
+  let gloom = 0; // 0 — свет в доме есть, 1 — нет: ночь чернее
 
   return {
     /** Плотнее туман — можно ближе обрезать горизонт, и край не виден. */
@@ -33,7 +34,7 @@ export function createDaylight(scene, hemi, sun, renderer) {
     refresh() {
       shadowIn = 0;
     },
-    update(dt, hour, weather, focus) {
+    update(dt, hour, weather, focus, dark = false) {
       const up = THREE.MathUtils.smoothstep(hour, 5, 7.5) - THREE.MathUtils.smoothstep(hour, 18.5, 20.5);
       dim += (DIM[weather] - dim) * Math.min(1, dt * 0.6);
       sky.copy(NIGHT).lerp(DAY, up).lerp(DUSK, up * (1 - up) * 2);
@@ -41,13 +42,16 @@ export function createDaylight(scene, hemi, sun, renderer) {
       sky.multiplyScalar(weather === 'storm' ? 0.7 : 1);
       flash = Math.max(0, flash - dt * 4);
       const bolt = flash * (0.5 + 0.5 * Math.sin(flash * 25));
+      gloom += ((dark ? 1 : 0) - gloom) * Math.min(1, dt * 2.5);
+      const night = gloom * (1 - up); // днём солнце светит и без электричества
+      sky.multiplyScalar(1 - 0.6 * night);
       scene.background.copy(sky).lerp(SKY_DAY, bolt * 0.7);
       scene.fog.color.copy(scene.background);
-      scene.fog.density = Math.max(fogMin, THREE.MathUtils.lerp(0.042, 0.018, up) + (1 - dim) * 0.015);
+      scene.fog.density = Math.max(fogMin, THREE.MathUtils.lerp(0.042, 0.018, up) + (1 - dim) * 0.015 + night * 0.012);
       hemi.color.copy(SKY_NIGHT).lerp(SKY_DAY, up);
-      hemi.intensity = THREE.MathUtils.lerp(3.2, 2.6, up) * THREE.MathUtils.lerp(1, dim, up * 0.6) + bolt * 6;
+      hemi.intensity = THREE.MathUtils.lerp(3.2, 2.6, up) * THREE.MathUtils.lerp(1, dim, up * 0.6) * (1 - 0.55 * night - 0.12 * gloom) + bolt * 6;
       sun.color.setHex(0xa9c1ff).lerp(SKY_DAY, up);
-      sun.intensity = THREE.MathUtils.lerp(2.6, 2.4, up) * dim;
+      sun.intensity = THREE.MathUtils.lerp(2.6, 2.4, up) * dim * (1 - 0.65 * night);
       // Тени пересчитываем редко: солнце движется медленно.
       const moved = Math.hypot(focus.x - center.x, focus.z - center.z) > 12;
       if ((shadowIn -= dt) <= 0 || moved) {

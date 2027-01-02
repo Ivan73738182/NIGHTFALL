@@ -4,6 +4,7 @@ import { SEATS, toWorld } from '../car/car.js';
 import { PLAYER } from '../config.js';
 import { heldItem } from '../items/inventory.js';
 import { createAvatar } from '../player/avatar.js';
+import { fallYaw } from '../player/fall.js';
 
 export function createRemotes(scene) {
   const views = new Map(); // id → { avatar }
@@ -27,7 +28,7 @@ export function createRemotes(scene) {
   function view(id, color) {
     let v = views.get(id);
     if (!v) {
-      v = { avatar: createAvatar(scene, color), swing: null };
+      v = { avatar: createAvatar(scene, color), swing: null, fall: null };
       views.set(id, v);
     }
     return v;
@@ -65,10 +66,17 @@ export function createRemotes(scene) {
         const speed = net?.speed ?? Math.hypot(p.body.vel.x, p.body.vel.z);
         const held = seat >= 0 || p.desk ? null : heldItem(p.inventory);
         const downed = p.vitals.state !== 'alive';
+        // Упавший лежит как лёг: камера вертит только головой.
+        if (!downed) v.fall = null;
+        else if (v.fall === null) {
+          const world = session.world;
+          v.fall = fallYaw(pos, yaw, (a, b) => world.between?.(a, b) ?? world.boxes);
+        }
+        const turn = downed ? Math.atan2(Math.sin(yaw - v.fall), Math.cos(yaw - v.fall)) : 0;
         v.avatar.setColor(p.color);
         v.avatar.show(p.id !== hidden);
         v.avatar.root.position.set(pos.x, pos.y, pos.z);
-        v.avatar.root.rotation.y = yaw;
+        v.avatar.root.rotation.y = downed ? v.fall : yaw;
         v.avatar.hold(downed ? null : held?.kind ?? null);
         if (v.swing !== null && p.swing !== v.swing) v.avatar.swing();
         v.swing = p.swing;
@@ -79,6 +87,7 @@ export function createRemotes(scene) {
           downed,
           holding: Boolean(held),
           pitch: net?.pitch ?? p.look.pitch,
+          headTurn: Math.max(-1.2, Math.min(1.2, turn)),
         }, dt);
         if (held?.kind === 'torch' && held.on && p.id !== hidden && lit < lights.length) {
           const light = lights[lit];

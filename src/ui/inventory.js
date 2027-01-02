@@ -1,6 +1,8 @@
 // Быстрые слоты внизу экрана и окно рюкзака. Только отображает и сообщает о нажатиях.
 import { have, RECIPES } from '../craft/recipes.js';
+import { iconUrl } from '../items/icons.js';
 import { amount, ITEMS, label, QUICK, SIZE } from '../items/inventory.js';
+import { hasToolShape } from '../items/toolshapes.js';
 import { weaponOf, wear } from '../items/weapons.js';
 
 const svg = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
@@ -29,7 +31,8 @@ function paint(button, item, selected) {
   if (button.dataset.key === key) return;
   button.dataset.key = key;
   button.className = `slot ${item?.kind ?? ''}${selected ? ' selected' : ''}`;
-  button.innerHTML = item ? ICONS[item.kind] : '';
+  // Фонарик и оружие выглядят в рюкзаке так же, как в руке.
+  button.innerHTML = !item ? '' : hasToolShape(item.kind) ? `<img class="art" alt="" src="${iconUrl(item.kind)}">` : ICONS[item.kind];
   button.setAttribute('aria-label', item ? label(item) : 'Пустой слот');
   const loaded = item?.kind === 'pistol';
   if (item && (loaded || amount(item) > 1)) {

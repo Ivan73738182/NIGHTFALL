@@ -182,6 +182,8 @@ test('аптечка лечит, батарейки заряжают, запча
   give('medkit');
   p.vitals.health = 40;
   assert.equal(press(), 'heal');
+  assert.equal(p.vitals.health, 40, 'перевязка занимает время');
+  for (let t = 0; t < 3.5; t += 0.05) s.step(0.05);
   assert.equal(p.vitals.health, 90);
   assert.equal(p.inventory.slots[0], null);
   give('battery');

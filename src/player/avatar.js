@@ -195,6 +195,7 @@ export function createAvatar(scene, colorIndex = 0) {
   let held = null;
   let crouch = 0; // 0 стоит, 1 присел
   let lie = 0;
+  let turned = 0; // поворот головы лежачего
   let swing = 0; // осталось от взмаха, секунд
   const flash = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.06),
@@ -234,7 +235,7 @@ export function createAvatar(scene, colorIndex = 0) {
       wanted = on;
       root.visible = on && meshes.length > 0;
     },
-    /** state: { speed, crouching, seated, downed, holding, pitch } */
+    /** state: { speed, crouching, seated, downed, holding, pitch, headTurn } */
     update(state, dt) {
       if (!meshes.length) return;
       time += dt;
@@ -254,7 +255,10 @@ export function createAvatar(scene, colorIndex = 0) {
       hips.position.y = HIP + 0.5 - p.drop;
       upper.rotation.z = -p.lean;
       upper.rotation.y = p.twist;
-      joints.Head.rotation.z = -p.head;
+      turned += ((state.downed ? state.headTurn ?? 0 : 0) - turned) * k;
+      // Лёжа поворачивается только голова: немного вбок и чуть приподнимается.
+      joints.Head.rotation.y = turned * lie;
+      joints.Head.rotation.z = -p.head - Math.max(0, Math.min(0.4, state.pitch ?? 0)) * lie;
       joints.ArmL.rotation.z = p.armL;
       // Взмах: рука взлетает вверх и рубит вперёд.
       swing = Math.max(0, swing - dt);

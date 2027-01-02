@@ -262,6 +262,9 @@ function updatePrompt() {
   useButton.hidden = !focused;
   if (!focused) return;
   useButton.classList.toggle('info', !focused.run);
+  // Полоска перевязки прямо на кнопке.
+  useButton.classList.toggle('care', focused.progress !== undefined);
+  useButton.style.setProperty('--progress', `${Math.round((focused.progress ?? 0) * 100)}%`);
   const name = settings.controls === 'desktop' ? 'E' : vr?.active ? settings.padMap.use : '';
   const key = name && focused.run ? `${name} · ` : '';
   if (useButton.textContent !== key + focused.text) useButton.textContent = key + focused.text;
@@ -274,7 +277,7 @@ let toastTime = 0;
 const MESSAGES = {
   outage: 'Молния! Электричество на 5 минут отключено. Без света оно может войти',
   restored: 'Электричество вернулось',
-  morning: 'Наступило утро. Ты дожил',
+  morning: 'Наступило утро. Ты дожил. В домах снова есть припасы',
   panelsOn: 'Солнечные панели включены',
   panelsFailed: 'Включение панелей прервано',
   lowBattery: 'Аккумулятор почти сел',
@@ -457,8 +460,10 @@ function updateVitals() {
     downedTime.textContent = `${PLAYER_COLORS[watched.color].name} игрок`;
   } else {
     downedTitle.textContent = dead ? (net ? 'НИКТО НЕ ДОЖИЛ ДО УТРА' : 'ТЫ НЕ ДОЖИЛ ДО УТРА') : 'ТЫ УПАЛ';
+    const helper = others().find((p) => p.care?.kind === 'revive' && p.care.target === self);
     downedTime.textContent = dead ? `Ночь ${home.data.night}`
-      : `${clockText(vitals.downLeft)}${net && others().length ? ' · ждите помощи' : ''}`;
+      : helper ? `Тебя поднимают… ${Math.floor((1 - helper.care.left / helper.care.total) * 100)}%`
+        : `${clockText(vitals.downLeft)}${net && others().length ? ' · ждите помощи' : ''}`;
   }
   // В комнате ночь перезапускает только хост и только когда не осталось никого.
   restartButton.hidden = !dead || list.length > 0 || net?.role === 'guest';
@@ -1127,7 +1132,7 @@ renderer.setAnimationLoop((now) => {
   bagUI.render(me.inventory, Boolean(session.giveTarget(self)), seatIndex() < 0 && benchNear(me.body.pos));
   syncItems(items.state.dropped, home.data.docked, camera.position);
   const held = seatIndex() >= 0 || atDesk() ? null : heldItem(me.inventory);
-  const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.7 : 0.28;
+  const glow = held?.on || home.powered() ? 0.8 : home.isDay() ? 0.6 : 0.16;
   updateHands(me.vitals.state === 'alive' ? held : null, dt, me.body, glow);
   if (atDesk()) torchLight.intensity = 0;
   // Ночной режим камер: картинка светлее, так же плавно, как и зеленеет.

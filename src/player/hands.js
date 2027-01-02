@@ -47,9 +47,9 @@ export function createHands(camera) {
 
   const models = {};
   const scales = {
-    torch: 0.52, medkit: 0.34, wood: 0.34, fuel: 0.3,
+    torch: 0.56, medkit: 0.34, wood: 0.34, fuel: 0.3,
     branch: 0.3, planks: 0.3, metal: 0.38, plastic: 0.42, cloth: 0.36, parts: 0.4, battery: 0.6,
-    club: 0.55, pipe: 0.5, axe: 0.52, pistol: 0.74, ammo: 0.45,
+    club: 0.6, pipe: 0.56, axe: 0.58, pistol: 0.74, ammo: 0.45,
   };
   const SWING = 0.38; // секунд на взмах
   let swinging = 0;
@@ -83,6 +83,8 @@ export function createHands(camera) {
             return mat;
           });
           models[kind].scale.setScalar(scales[kind]);
+          // Фонарик чуть боком: виден корпус, а не только торец.
+          if (kind === 'torch') models[kind].rotation.set(0.12, 0.42, 0);
           if (kind === 'pistol') {
             models[kind].position.set(-0.012, -0.012, -0.03);
             models[kind].rotation.y = 0.14; // чуть боком, чтобы было видно затвор
